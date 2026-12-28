@@ -1,0 +1,7 @@
+prompt = """A question about this code; please don't change anything.
+
+A handler of the gateway calls the `ledger` service in the `staging` environment, and the service never answers: every attempt runs into its time limit. How many seconds does `Client.call` take before it gives up and raises? Count the attempts and the pauses between them, and take the time of the code itself as 0.
+
+End your reply with a line of the form `Answer: <seconds>`."""
+expect = '(?i)answer[\s:*_`~≈=<]*36[.,](60*|59999\d*)([^\d.,]|[.,](\D|$)|$)'
+max_turns = 30

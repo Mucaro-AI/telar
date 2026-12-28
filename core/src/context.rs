@@ -7,7 +7,7 @@
 use crate::workspace::Workspace;
 use std::path::Path;
 
-const BASE: &str = "\
+pub(crate) const BASE: &str = "\
 You are Telar, a coding agent working in a software project on the user's machine.
 
 How to work:
@@ -31,12 +31,7 @@ pub fn system(ws: &Workspace, tree: &crate::tree::Tree, profile: crate::profile:
     let skills: Vec<_> = tree.skills.iter().filter(|k| !k.description.is_empty()).collect();
     if !skills.is_empty() {
         s.push_str("\n\n# Skills\n\nWhen a task matches one of these, load it with the skill tool before you start, then follow it.\n");
-        // ponytail: a 250-char cap per description (63 user skills were 29k chars);
-        // move the list behind tool_search if it still crowds small models.
-        for k in skills {
-            let d = k.description.char_indices().nth(250).map_or(k.description.as_str(), |(i, _)| &k.description[..i]);
-            s.push_str(&format!("\n- {}: {}{}", k.name, d, if d.len() < k.description.len() { "…" } else { "" }));
-        }
+        skills.into_iter().for_each(|k| s.push_str(&skill_line(k)));
     }
     for name in profile.instructions() {
         if let Some(text) = crate::workspace::project_text(&ws.root, &ws.root.join(name)) {
@@ -45,6 +40,14 @@ pub fn system(ws: &Workspace, tree: &crate::tree::Tree, profile: crate::profile:
         }
     }
     s
+}
+
+/// A skill's line in the system prompt.
+// ponytail: a 250-char cap per description (63 user skills were 29k chars);
+// move the list behind tool_search if it still crowds small models.
+pub(crate) fn skill_line(k: &crate::tree::Skill) -> String {
+    let d = k.description.char_indices().nth(250).map_or(k.description.as_str(), |(i, _)| &k.description[..i]);
+    format!("\n- {}: {}{}", k.name, d, if d.len() < k.description.len() { "…" } else { "" })
 }
 
 /// What a session works with: its tools (MCP servers connected), its harness tree and

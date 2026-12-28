@@ -608,9 +608,36 @@ pub(crate) fn user_text(t: &str) -> String {
 /// the UI thread and the window can say it is loading.
 #[tauri::command]
 pub async fn session_events(id: String) -> Result<Vec<Value>, String> {
-    let dir = Session::find(&session::data_home(), &id).map_err(err)?;
-    let (evs, bad) = Session::load(&dir).map_err(err)?;
-    Ok(evs.into_iter().chain(session::skipped(bad)).filter_map(|e| serde_json::to_value(e).ok()).collect())
+    let home = session::data_home();
+    let dir = Session::find(&home, &id).map_err(err)?;
+    let (mut evs, bad) = Session::load(&dir).map_err(err)?;
+    evs.extend(session::skipped(bad));
+    Ok(with_times(&home, &evs).await)
+}
+
+/// The events with what is known of when they were, in milliseconds since 1970. The log itself has
+/// no times, so this is not much: a checkpoint has the time of its commit (`at`), and the first
+/// message came at some point after the session was made (`after`). That one isn't said of a session
+/// that goes on from another, since its first messages are older than it is.
+async fn with_times(home: &std::path::Path, evs: &[Ev]) -> Vec<Value> {
+    let start = evs.iter().find_map(|e| if let Ev::SessionStart { session, cwd, from, .. } = e { Some((session, cwd, from)) } else { None });
+    let commits: Vec<&str> = evs.iter().filter_map(|e| if let Ev::Checkpoint { commit, .. } = e { Some(commit.as_str()) } else { None }).collect();
+    let times = match start {
+        Some((_, cwd, _)) => telar::checkpoint::Checkpoints::new(home, std::path::Path::new(cwd)).times(&commits).await,
+        None => Default::default(),
+    };
+    let mut made = start.filter(|(.., from)| from.is_none()).and_then(|(id, ..)| session::made(id));
+    evs.iter()
+        .filter_map(|e| {
+            let mut v = serde_json::to_value(e).ok()?;
+            match e {
+                Ev::Checkpoint { commit, .. } => times.get(commit).map(|t| v["at"] = json!(t)),
+                Ev::User { .. } => made.take().map(|t| v["after"] = json!(t)),
+                _ => None,
+            };
+            Some(v)
+        })
+        .collect()
 }
 
 /// A picture of a session as a `data:` URL, to show it.
@@ -892,6 +919,25 @@ mod tests {
         s.id
     }
 
+    #[tokio::test]
+    async fn a_loaded_session_says_when_where_that_is_known() {
+        let (home, proj) = (std::env::temp_dir().join(format!("telar-times-{}", std::process::id())), std::env::temp_dir().join(format!("telar-times-p-{}", std::process::id())));
+        std::fs::create_dir_all(&proj).unwrap();
+        let commit = telar::checkpoint::Checkpoints::new(&home, &proj).snapshot("turn 1").await.unwrap();
+        let start = |from: Option<&str>| Ev::SessionStart { session: session::new_id(), model: "m".into(), cwd: proj.display().to_string(), mode: "ask".into(), trusted: false, from: from.map(Into::into), profile: String::new(), repo: None };
+        let user = Ev::User { text: "x".into(), images: vec![], note: false };
+        let gone = Ev::Checkpoint { turn: 2, commit: "1".repeat(40) };
+        let evs = [start(None), user.clone(), Ev::Checkpoint { turn: 1, commit }, user.clone(), gone];
+        let timed = with_times(&home, &evs).await;
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64;
+        let near = |v: &Value| (now - v.as_i64().unwrap()).abs() < 20_000;
+        assert!(near(&timed[1]["after"]) && near(&timed[2]["at"]), "{timed:?}");
+        assert!(timed[3].get("after").is_none() && timed[4].get("at").is_none(), "{timed:?}");
+        let resumed = with_times(&home, &[start(Some("earlier")), user]).await;
+        assert!(resumed[1].get("after").is_none(), "its messages are older than the session");
+        let _ = (std::fs::remove_dir_all(&home), std::fs::remove_dir_all(&proj));
+    }
+
     #[test]
     fn context_split_finds_each_part() {
         let b = json!({"messages": [{"role": "system", "content": "base\n\n# Project instructions (AGENTS.md)\n\nuse tabs"}, {"role": "user", "content": "hi"}], "tools": [{"name": "read"}]});
@@ -1087,10 +1133,15 @@ pub fn memory_page(cwd: String) -> Result<Value, String> {
         let f = telar::memory::file(&root, scope).map_err(err)?;
         Ok(json!({"path": f, "entries": telar::memory::entries(&f)}))
     };
+    // With the installed skill each one repeats, and what accepting it would replace.
+    let proposals: Vec<Value> = telar::memory::proposals().iter().map(|p| json!({
+        "name": p.name, "description": p.description, "project": p.project, "instructions": p.instructions,
+        "text": p.text(), "like": p.like(), "replaces": {"project": p.replaces(false), "user": p.replaces(true)},
+    })).collect();
     let recipes: Vec<Value> = telar::recipe::list(&root).into_iter().map(|r| json!({"name": r.name, "description": r.description, "params": r.params, "model": r.model, "project": r.project, "ok": !r.prompt.is_empty()})).collect();
     Ok(json!({
         "project": mem("project")?, "user": mem("user")?, "limit": telar::memory::LIMIT,
-        "proposals": telar::memory::proposals(), "recipes": recipes, "schedules": telar::recipe::schedules(),
+        "proposals": proposals, "recipes": recipes, "schedules": telar::recipe::schedules(),
     }))
 }
 
@@ -1100,9 +1151,30 @@ pub fn memory_remove(cwd: String, scope: String, entry: String) -> Result<(), St
     telar::memory::update(&f, "remove", "", &entry).map(|_| ()).map_err(err)
 }
 
+/// `text` and `old` are what the page showed: the proposal, and the skill it replaces.
 #[tauri::command]
-pub fn curator_accept(name: String, user: bool) -> Result<String, String> {
-    telar::memory::accept(&name, user, false).map(|d| d.display().to_string()).map_err(err)
+pub fn curator_accept(name: String, user: bool, text: String, old: Option<String>) -> Result<String, String> {
+    telar::memory::accept_shown(&name, user, &text, old.as_deref()).map(|d| d.display().to_string()).map_err(err)
+}
+
+/// Skills that go unused or repeat each other. Reads every session log, so off the UI thread.
+#[tauri::command]
+pub async fn curator_check(cwd: String) -> Result<telar::curator::Report, String> {
+    let root = std::fs::canonicalize(&cwd).map_err(err)?;
+    let check = move || telar::curator::check(&root, perm::is_trusted(&root), telar::curator::DAYS);
+    tauri::async_runtime::spawn_blocking(check).await.map_err(err)
+}
+
+#[tauri::command]
+pub async fn curator_archive(cwd: String, name: String) -> Result<(), String> {
+    let root = std::fs::canonicalize(&cwd).map_err(err)?;
+    telar::curator::archive(&root, &name).map(|_| ()).map_err(err)
+}
+
+#[tauri::command]
+pub async fn curator_restore(cwd: String, name: String) -> Result<(), String> {
+    let root = std::fs::canonicalize(&cwd).map_err(err)?;
+    telar::curator::restore(&root, &name).map(|_| ()).map_err(err)
 }
 
 #[tauri::command]

@@ -1,0 +1,10 @@
+{
+  "alder": [{"item": "pallet, stored", "quantity": 4, "unit_cents": 1850}],
+  "birch": [{"item": "pallet, stored", "quantity": 12, "unit_cents": 1850}, {"item": "pickup", "quantity": 2, "unit_cents": 2995}],
+  "cobalt": [{"item": "pallet, cooled", "quantity": 30, "unit_cents": 3110}],
+  "dune": [{"item": "container", "quantity": 1, "unit_cents": 48000}, {"item": "pickup", "quantity": 5, "unit_cents": 2995}],
+  "ember": [{"item": "crate", "quantity": 7, "unit_cents": 995}],
+  "fjord": [{"item": "pallet, stored", "quantity": 9, "unit_cents": 1850}],
+  "grove": [{"item": "linen cage", "quantity": 16, "unit_cents": 1240}],
+  "harbor": [{"item": "crate, sealed", "quantity": 3, "unit_cents": 1495}]
+}

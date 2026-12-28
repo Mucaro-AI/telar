@@ -414,6 +414,11 @@ impl Provider {
         Ok((text.trim().to_string(), usage))
     }
 
+    /// Dollars for a side call, as the provider said or by its prices; 0 when neither is known.
+    pub fn paid(&self, used: Option<(u64, u64, u64, Option<f64>)>) -> f64 {
+        used.and_then(|(input, cached, output, cost)| cost.or(self.price.map(|p| p.cost(input, cached, 0, output)))).unwrap_or(0.0)
+    }
+
     /// Streams one turn; `on` gets every chunk. Retries 429 (5 times) and 5xx (twice) before the first byte.
     pub async fn stream(&self, req: &Req, mut on: impl FnMut(Chunk)) -> Result<()> {
         if let Some(script) = &self.script {

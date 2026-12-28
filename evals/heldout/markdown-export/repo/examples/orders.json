@@ -1,0 +1,17 @@
+{
+  "name": "orders",
+  "caption": "Orders, March",
+  "columns": [
+    { "key": "customer", "title": "Customer", "type": "text" },
+    { "key": "ordered", "title": "Ordered", "type": "date" },
+    { "key": "items", "title": "Items", "type": "number", "total": true },
+    { "key": "amount", "title": "Amount", "type": "money", "total": true },
+    { "key": "margin", "title": "Margin", "type": "money", "private": true, "total": true },
+    { "key": "paid", "title": "Paid", "type": "yesno" }
+  ],
+  "rows": [
+    { "customer": "Ana", "ordered": "2026-03-02T09:12:00Z", "items": 3, "amount": 1250, "margin": 310, "paid": true },
+    { "customer": "Bo, Inc.", "ordered": "2026-03-05T16:40:00Z", "items": 12, "amount": 48005, "margin": 9100, "paid": false },
+    { "customer": "Chen", "ordered": "2026-03-09T11:03:00Z", "items": 1, "amount": -400, "margin": -400 }
+  ]
+}

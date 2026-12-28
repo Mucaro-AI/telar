@@ -1,0 +1,7 @@
+order,customer,country,amount
+1,Ana,NL,120.00
+2,Bo,DE,64.95
+3,Chen,FR,"1,230.00"
+4,Ana,NL,12.50
+5,Dee,BE,99.99
+6,Bo,DE,230.00

@@ -2,11 +2,12 @@ import * as React from "react"
 
 import { approvalKey, type Decision, type Place } from "@/lib/approval-keys"
 
-/** An open dialog, sheet or menu; one that is fading out no longer counts. */
-const COVERS = ":is([role=dialog], [role=menu]):not([data-state=closed], [data-closed])"
+/** An open dialog, sheet, menu or page over the thread; one that is fading out no longer counts. */
+const COVERS = ":is([role=dialog], [role=menu], [data-page]):not([data-state=closed], [data-closed])"
 
 const placeOf = (el: Element | null): Place => {
-  const field = el?.closest?.("textarea, input, select, [contenteditable]")
+  // Keys pressed on the timeline are for it, also on its buttons, so it counts as a field.
+  const field = el?.closest?.("textarea, input, select, [contenteditable], [data-timeline]")
   if (!field) return "page"
   return field.closest("[data-composer]") && (field as HTMLTextAreaElement).value === "" ? "empty-composer" : "field"
 }

@@ -1,0 +1,9 @@
+{
+  "people": ["dee", "ana", "chen", "bo"],
+  "expenses": [
+    { "what": "train", "paid_by": "ana", "amount": "86.40" },
+    { "what": "museum", "paid_by": "bo", "amount": "25.00", "for": ["ana", "bo", "dee"] },
+    { "what": "taxi", "paid_by": "chen", "amount": "19.35", "for": ["bo", "ana"] },
+    { "what": "dinner", "paid_by": "ana", "amount": "102.75" }
+  ]
+}

@@ -18,7 +18,7 @@ Start with `telar doctor` in the project folder. It shows the folders Telar uses
 
 ## Models
 
-**No Ollama models in the app.** Start Ollama, then choose Check again in Settings. If it isn't at the usual address, start Telar with `OLLAMA_HOST=http://<address>:11434`. An app started from a menu doesn't see variables from your shell.
+**No Ollama models in the app.** Start Ollama, then choose Check again in Settings, Providers. If it isn't at the usual address, start Telar with `OLLAMA_HOST=http://<address>:11434`. An app started from a menu doesn't see variables from your shell.
 
 **"can't reach 127.0.0.1:11434: Connection refused".** Ollama isn't running, or `OLLAMA_HOST` names another place. Start it with `ollama serve`.
 
@@ -50,13 +50,13 @@ Start with `telar doctor` in the project folder. It shows the folders Telar uses
 
 ## Project files
 
-**The project's hooks, MCP servers or settings do nothing.** The folder isn't trusted, or you haven't reviewed them as they are now: they changed, or the project is new in a folder you trust. Run `telar trust`, or use Review under Installed in the app.
+**The project's hooks, MCP servers or settings do nothing.** The folder isn't trusted, or you haven't reviewed them as they are now: they changed, or the project is new in a folder you trust. Run `telar trust`, or use Review under Skills & hooks in the app.
 
 **Trust is asked again after `git pull`.** Something it turns on has changed; look for `new` in the list. See [Trust](permissions.md#trust).
 
 **An MCP server or hook isn't listed at all.** Its file may not be valid JSON. `telar doctor` names the file and the line.
 
-**An MCP server "needs sign-in".** Run `telar mcp login <server>` in the project folder, or use Sign in under Installed in the app.
+**An MCP server "needs sign-in".** Run `telar mcp login <server>` in the project folder, or use Sign in under Skills & hooks, MCP servers in the app.
 
 **`AGENTS.md` seems ignored.** Only the one in the folder the session runs in is read, not in folders above or below.
 

@@ -1,0 +1,8 @@
+prompt = """The `jobs` package has collected functions that nothing uses any more. Remove every function, method and module-level constant in `jobs/` that can no longer be reached by running
+
+- `python3 -m jobs run <schedule>` or `python3 -m jobs check <schedule>` with any of the files in `schedules/` (that folder holds every schedule we have), or
+- `python3 -m jobs history <file>` with any file of past runs.
+
+Something that is only used by code you remove has to go too. Everything that can still be reached stays, under the name it has now, and the program must do exactly what it did before. Don't change the files in `schedules/` and `data/`."""
+check = "python3 check_dead_code.py"
+max_turns = 40

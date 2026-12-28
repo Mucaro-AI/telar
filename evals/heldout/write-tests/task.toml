@@ -1,0 +1,5 @@
+prompt = """`limits/throttle.py` works, but it has no tests. Write them in `test_throttle.py` in the project root, with unittest, so that `python3 -m unittest test_throttle` runs them. Don't change throttle.py.
+
+The tests should protect every rule in the docstrings of `Throttle`. We will run them against the throttle.py that is there now, where they must all pass, and against broken versions of it that each go against one of those rules (also at the exact limits that the rules name), where at least one test must fail. Test it only through its public methods, and don't let the tests wait for real time to pass."""
+check = "python3 check_tests.py"
+max_turns = 30

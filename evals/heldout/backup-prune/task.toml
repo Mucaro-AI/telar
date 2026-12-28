@@ -1,0 +1,13 @@
+prompt = """`prune.sh` deletes old backups. It was written when there was one database with a simple name, and now it does the wrong thing on our real backup folder. Rewrite it as a bash script that works like this:
+
+    prune.sh [--keep N] [--dry-run] FOLDER
+
+- A backup is a file directly in FOLDER with a name like `<name>-YYYYMMDD-HHMM.tar.gz`. `<name>` can contain spaces, dashes, dots, brackets and other characters that mean something to a shell, but no line breaks. Everything else in the folder, and all of its subfolders, is left alone.
+- For every `<name>`, the newest N backups stay (3 without `--keep`) and older ones are deleted. How old a backup is follows from the date and time in its file name, not from when the file was changed.
+- A backup is locked if there is a file with the same name plus `.lock` next to it. Locked backups are never deleted, and they don't count towards the N that stay.
+- It prints the file name (without the folder) of every backup it deletes, one per line, in any order, and nothing else. With `--dry-run` it prints the same, but deletes nothing.
+- The options can come before or after the folder. If the folder is missing or doesn't exist, or N is not a whole number of at least 1, or there is an unknown option, it deletes nothing, prints a message to stderr and exits with status 2. Otherwise it exits with status 0, also when there is nothing to delete.
+
+It runs on Linux with bash, coreutils, findutils, grep, sed and awk."""
+check = "python3 check_prune.py"
+max_turns = 30

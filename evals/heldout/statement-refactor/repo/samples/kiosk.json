@@ -1,0 +1,7 @@
+{
+  "year": 2026,
+  "customer": {"name": "Kiosk Centraal", "since": 2024, "business": true},
+  "plan": {"name": "Unlimited", "fee": 59, "minutes": 5000, "texts": 5000, "data_gb": null},
+  "usage": {"calls": [{"seconds": 1200, "zone": "sea"}], "texts": 12, "data_gb": 88.2},
+  "previous_balance": 210.4
+}

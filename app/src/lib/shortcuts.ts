@@ -7,6 +7,7 @@ export const KEYS = {
   palette: "mod+k",
   stop: "mod+shift+s",
   changes: "mod+shift+g",
+  timeline: "mod+shift+h",
   previous: "alt+up",
   next: "alt+down",
   undo: "mod+z", // only while the message offers it, and never in a text field
@@ -36,6 +37,7 @@ export const SHORTCUTS: { title: string; rows: [keys: string[], what: string][] 
       [[KEYS.palette], t("Search and commands")],
       [[KEYS.stop], t("Stop the agent")],
       [[KEYS.changes], t("Changes")],
+      [[KEYS.timeline], t("Timeline of the session")],
       [[KEYS.previous, KEYS.next], t("Previous or next session")],
       [[KEYS.undo], t("Undo a delete or an archive, while the message shows")],
       [[KEYS.sidebar], t("Fold or open the sidebar")],
@@ -58,6 +60,14 @@ export const SHORTCUTS: { title: string; rows: [keys: string[], what: string][] 
       [["a"], t("Always allow, in this session")],
       [["n"], t("Deny")],
       [["mod+enter", "esc"], t("Allow or deny from an empty text field")],
+    ],
+  },
+  {
+    title: t("On the timeline"),
+    rows: [
+      [["left", "right"], t("Previous or next step")],
+      [["pgup", "pgdn"], t("Next or previous message of yours")],
+      [["esc"], t("Close it")],
     ],
   },
   {

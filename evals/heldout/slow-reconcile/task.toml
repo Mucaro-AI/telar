@@ -1,0 +1,5 @@
+prompt = """`python3 -m recon invoices.csv payments.csv` matches payments with invoices. On the small files in `sample/` it is instant, but with a real month (30,000 invoices, 30,000 payments, a few thousand customers) it runs for many minutes. Make it fast: such a month should take a few seconds at most.
+
+The output must stay exactly the same for any input; the matching rules are in the README. Standard library only."""
+check = "python3 check_recon.py"
+max_turns = 30

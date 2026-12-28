@@ -1,0 +1,42 @@
+{
+ "output": {
+  "run schedules/month-end.json": [
+   0,
+   "revenue: country=all, revenue=1757.44\nsettings: name=Chairs & more, closed=sunday\nhooks:on_call: Ana is on call as an engineer\n"
+  ],
+  "check schedules/month-end.json": [
+   0,
+   "ok\n"
+  ],
+  "run schedules/nightly.json": [
+   0,
+   "low-stock: \n  1. Coat rack\n  2. Desk lamp with a very long and winding…\n  3. Ladder\n  4. Oak chair\nstock-by-shelf: \n  A          #\n  B          ####################\n  C          ##########\nvat: BE=17.35, DE=47.09, FR=205.00, NL=23.00\nhooks:announce: to #ops-nightly: night done\n"
+  ],
+  "check schedules/nightly.json": [
+   0,
+   "ok\n"
+  ],
+  "run schedules/weekly.json": [
+   0,
+   "stock-value: value=9356.50\nbest-customers: Chen (1230.00)\nrevenue: country=DE, revenue=294.95\nprice-list: \n  candle-holder. 12.50\n  coat-rack. 1,149.00\ndata-size: 315 B\n"
+  ],
+  "check schedules/weekly.json": [
+   0,
+   "ok\n"
+  ],
+  "history data/history.txt": [
+   0,
+   "4 runs, 1 failed, 3 ok, 1 slow, slowest: weekly on 2026-03-02 (344 s)\n"
+  ]
+ },
+ "files": {
+  "data/history.txt": "92d089d54066db0d14ec0f90669232012372288b1ca1b8a1432caa1d78a6441f",
+  "data/on_call.txt": "520eabc50ca2a0465ffade9b5355f605b53b2d5749d09b58ddee13ab4e6a2200",
+  "data/orders.csv": "d22aa90159ebc262148a79892b48738dc2b8c82c81106796665d8d55d7e616ba",
+  "data/shop.txt": "215279917ddfb97683c56688aaccab0e53eefc3d6fcbb68b17ac465f6174416b",
+  "data/stock.csv": "693d20e84d1cad65409a5e45a3ae1e675656f800531169c94d765532082c7250",
+  "schedules/month-end.json": "9428640a358ae9f3802d55bbd368e3b3e2cf3dc5eb1a92d7680876ba62430b79",
+  "schedules/nightly.json": "263110dc3618afdb8207e7910f90b85cbf589f4ec5c08d08a354226441702ad3",
+  "schedules/weekly.json": "861488cec32bc11920e1f40f4e90ba9fa5c47c85b632f87857166b241c05f401"
+ }
+}

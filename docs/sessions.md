@@ -8,6 +8,8 @@ The sidebar lists your sessions from all projects. Start another one, or open a 
 
 Right-click a session to rename, pin, archive or delete it. Deleting moves it to a `trash` folder in Telar's data folder, which only you empty. Ctrl+K opens the command palette, which also searches the text of all sessions. Ctrl+/ lists the shortcuts.
 
+To go through a long session without scrolling, press Ctrl+Shift+H, or pick Timeline in the command palette. A bar over the text field has a mark for each step: your messages, commands and other tools, edits, what you were asked, and errors. Drag along it or use the arrow keys, and the conversation goes there; Page Up and Page Down go to your next and previous message, and Escape closes it. It says what the step was, when, how long it took, and the tokens and cost so far. Telar doesn't save the time of every step, so a session opened from the list shows only the times it can tell, such as "after 14:02", and not how long steps took. At one of your messages you can also rewind from there.
+
 When a conversation fills about three quarters of the model's context, Telar shortens old tool results, and then summarizes the older part. To do that yourself, send `/compact`, with a word on what to keep if you like: `/compact keep the test failures`.
 
 ## On the command line
@@ -70,7 +72,7 @@ What to know:
 
 The Board shows the sessions that are open now and all worktrees left from earlier, with their state and how much they changed. Apply and Trash are there too.
 
-An arena gives the same task to 2 to 4 models, each in its own worktree, so you can compare results. Fill in the task on the Board, pick the models, and choose Start arena. When they are done, look at each one, then choose Pick this one: that applies it and deletes the others. On the command line:
+An arena gives the same task to 2 to 4 models, each in its own worktree, so you can compare results. On the Board, choose Compare models, fill in the task, pick the models, and choose Start comparing. When they are done, look at each one, then choose Pick this one: that applies it and deletes the others. On the command line:
 
 ```sh
 telar arena "Add a --version flag" -m ollama/llama3.1 -m openrouter/anthropic/claude-sonnet-4.5 --max-cost 1

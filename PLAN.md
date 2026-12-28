@@ -171,10 +171,10 @@ Everything a user can change is a file in a **harness tree**. The same tree form
 
 ## 6. Evolve mode (harness2, native)
 
-Phase 5, after evals exist.
+Phase 5. The slices are at the end of section 8.
 
-- **Step 1, zero Rust**: ship `substrate/telar.py` for harness2 so its existing runner can tune Telar. Cheapest way to validate the method on our own tasks.
-- **Step 2, native**: port the essential parts to Rust: tree validator (`tree.rs` already), evidence-folder builder, Propose–Probe–Compose scheduler on tokio, blind selector, experience library (`INDEX.md`/`EXPERIENCE.md` per domain), fingerprinted resume, budget ledger. Prompts copied verbatim from `harness2/core/prompts.py` (Apache-2.0, keep NOTICE).
+- **Native, and only the simple loop** (decided 2026-12-28): measure, propose, probe, compare on tasks the search never saw, and let the user accept. `substrate/telar.py` for harness2 is dropped: it needs a download and thousands of runs per task, and the free models Telar is tested with allow 1,000 requests a day. GEPA and a Pareto front come only if the simple loop finds improvements.
+- What is taken from harness2: the tree as the thing that is edited, evidence folders, tasks held out for the final decision, and resuming by fingerprint.
 - **UX**: "Improve this harness" on a finished session or a task set. Shows the budget up front (k probes × cost estimate), runs in the background, presents INV/DOM candidate diffs side by side with their transcripts, and the user accepts a diff into the project's `.telar/` tree. Never auto-applies.
 - Respect harness2's own warning: probes run sandboxed with network off by default.
 
@@ -217,6 +217,7 @@ The first prototype used three dense columns; the user found it cluttered. The r
 - **Themes** are data (`app/src/lib/themes.ts`). Each theme gives five colours: page, surface, text, brand and accent, plus optional positive, negative and warning. Every app token is derived from those, including surface steps, sidebar, borders, buttons, charts, aura stops and light/dark. That makes a new theme one line, and user themes or imported VS Code themes become a matter of mapping onto those fields. There are 40 built in: Telar's own (Night, Ember, Tide, Orchid), Adrien Ninet's 12 "unexpected palettes" (Velvet, Matcha, Indigo, Sorbet, Lagoon, Lilac, Crimson, Sand, Nebula, Citrus, Glacier, Copper), and the popular editor themes (VS Code Dark/Light Modern, GitHub Dark/Light, One Dark Pro, Dracula, Monokai, Tokyo Night, Catppuccin Mocha/Latte, Nord, Gruvbox Dark/Light, Solarized Dark/Light, Rosé Pine/Dawn, Night Owl, Ayu Dark, Everforest, Kanagawa). All pass a contrast check (text 4.5:1, text on brand 3:1). Picked from a grouped submenu in the sidebar footer, and the choice is remembered.
 - **Composer**: text, model, send/stop, pasted images and attached files. Queued messages sit as chips above it. Modes move to `/` commands.
 - **Status vocabulary**: idle / working / blocked (permission, question, auth) / done-unseen / error. It drives the sidebar dots, OS notifications (click opens the session), ACP, and the CLI, which also emits OSC 7501 status and OSC 7577 resume for terminals such as Rex.
+- **Pages** (revised 2026-12-28; they were side sheets and a dialog): Board, Skills & hooks, Memory and Settings open in place of the thread, next to the sidebar, which marks the open one. All four are built from `components/page.tsx`: a title with one line of explanation, tabs with counts, sections, and groups of rows with the text at the start and the control at the end. An empty list says what belongs there and offers a way to get it. The session keeps running underneath: its name leads back at the top, with "Needs you" when it waits, and keys pressed on a page never answer its approval. Changes, Usage and the Inspector stay sheets, because they are about the session beside them.
 - **Sidebar** (Claude Desktop style): a quiet, darker left column with New session, Search (`⌘K`), Sessions / Projects / Skills & hooks / Models, then Pinned and Recents as plain text rows (title, project, a dot for running or waiting). The footer shows provider health and opens settings. `⌘B` folds it to an icon rail; the page sits beside it as a rounded inset panel.
 
 ### Signature moments (what makes it feel class-leading)
@@ -249,7 +250,7 @@ Not needed. Cilo free + TuffUI + assistant-ui cover what AffectUI Pro would have
 | **2. App MVP** | Layout, transcript, composer (images, queue chips), approvals ("Always for <pattern>"), per-hunk review, status vocabulary + OS notifications, first-run provider/model onboarding, session search (SQLite FTS) and export, MCP status/deeplinks/OAuth, Customize → Installed, proxy/CA and data-folder settings, i18n catalogue (Spanish first), spend limits, inspector, command palette, settings, keyring. Signature moments 2–4. | Daily-drivable for the user on Linux. |
 | **3. Extensibility** | Harness tree loader with scopes, skills, subagents (`task` + the loom), hooks, commands, MCP via `rmcp` with `tool_search`, profiles, plugin install. Parallel sessions in git worktrees with an agent-manager board and Arena mode; ACP client mode (Claude Code, Codex, Goose, pi as backends); agent-maintained memory + skill curator; recipes; scheduled runs. | Claude Code skills/hooks/agents from `.claude/` work unchanged. |
 | **4. Cost & safety** | Elision + compaction (background, native where offered), model routing, effort schedule, cache warming, code-mode MCP, bubblewrap sandbox (detect AppArmor userns blocks), loop detection, verify-before-exit, critic model, fallback chains, LSP diagnostics + repo map, managed scope. | Cost per solved task down vs phase 1 baseline with no success drop. |
-| **5. Evolve + ACP** | `substrate/telar.py` for harness2, then native Evolve (holdout permutation-test gate, success/cost Pareto front, GEPA for single-slot edits, curator candidates from quarantine, external ACP baselines, toolset ablation); `telar acp` for Zed/JetBrains; turn timeline scrubber. | An evolved tree beats the default on held-out tasks. |
+| **5. Evolve + ACP** | Native Evolve (trial trees, held-out tasks with a shuffle test, review before anything is applied), curator candidates; `telar acp` for Zed/JetBrains (built); turn timeline scrubber. Slices at the end of this section. | An evolved tree beats the default on held-out tasks. |
 | **6. Ship** | macOS (Seatbelt, notarization), Windows, auto-update (after first paint; stop engine/MCP/shells first; off on Flatpak), AUR/.deb/Flatpak (no AppImage), docs incl. outbound-hosts list, theme gallery. | Signed builds on three platforms. |
 
 The 2026-12-21 gap review behind these additions, with sources and what was deliberately left out, is in `GAPS.md`.
@@ -730,6 +731,48 @@ The 2026-12-21 gap review behind these additions, with sources and what was deli
   - After approval, `web_fetch` can reach addresses on the local network.
   - MCP sign-in was tested against a local server only, and `reasoning_details` with OpenRouter against a fake one.
   - Checkpoint folders made before this change still convert line endings where `.gitattributes` says so.
+
+**Phase 5 slices (written 2026-12-28).** Done when: an evolved tree beats the default on held-out tasks.
+
+1. **Measure** (built 2026-12-28). `telar eval --tree <dir>` runs the tasks with a trial harness tree on top of the user's own, and `--against <results>` compares the run with an earlier one.
+   - The comparison goes task by task and only over tasks that are the same in both. It gives the change in success and in cost with the chance that shuffled labels do as well (20,000 shuffles within each task). Attempts that failed because of the provider are left out.
+   - Cost is weighted: uncached input + 0.1 × cached input + 5 × output.
+   - The tree is part of what a result is filed under, so a changed tree runs again and an unchanged one resumes. `TELAR_TREE` does the same for a single run.
+2. **Held-out tasks** (built 2026-12-28, `evals/heldout`): 13 new ones that are never used for tuning, each proven with a right solution, a second one in another style, and wrong ones that its grader refuses. The 11 there are now were used to tune the Phase 4 prompt, so they can only be the search set.
+3. **Propose and probe** (built 2026-12-28, `core/src/evolve.rs`). `telar evolve run <tasks>` measures what is in use, then an editor writes a candidate, and the search tasks run with it. It is kept when it solves no less, and solves more or costs at least 5% less.
+   - The editor is one plain request, not a session as first planned: it gets the evidence as text and answers with whole files. That costs 1 request where a session costs 10 to 20, and without tools there is nothing it could go and read.
+   - It sees the built-in instructions, the present files, what was tried before with its numbers, and up to five shortened attempts: failed ones first, then the dearest. It never sees a grader's output, a task's name or a held-out task.
+   - A candidate holds `system.append.md`, `guardrails.md`, `tools.md`, skills and subagents, 8,000 characters together. No hooks, scripts, links, memory, or choice of model.
+   - The run's folder is named after everything the results depend on (tasks, models, what is in use, Telar's own source), so the same command goes on where it stopped. `--budget` (default $1) holds for all of it.
+   - It refuses to run without the sandbox, because an attempt could read the graders. The checks run in it too (in `telar eval` as well), because they run what the agent wrote, and the tasks' project folders aren't trusted.
+4. **Decide and accept** (built 2026-12-28). The best candidate and what was in use both run the held-out tasks. It counts as better when it solves some and no fewer, and solves more or costs less beyond chance. The limit for p is 0.025 at the first look at these held-out tasks and halves with each further one, over all runs, so that it stays under 0.05 for all of them together. The two sides take turns.
+   - `telar evolve show`, `apply` and `undo`, and the page Improve in the app, where the change has to be opened before it can be used. It is kept in `~/.config/telar/evolved/`, apart from the user's own files, and loads after them; that is also exactly how it was measured.
+   - `telar evolve task <session> --check <command>` makes a test task from a session, so that people can use this with their own work and not only with Telar's tasks. Without `--holdout`, half of the tasks are held out.
+   - The app holds the command line as well (`TELAR_CLI=1`), so a search it starts goes on when the window is closed and doesn't depend on an installed `telar`.
+5. **The rest** (built 2026-12-28).
+   - **Curator** (`core/src/curator.rs`): `telar curator check` lists skills no session used in 60 days, what they add to each request, and pairs that say nearly the same; `archive` and `restore` move Telar's own ones out and back. A proposed skill that repeats an installed one says so, and shows the difference before it replaces one. Resemblance is the share of words two skills have in common, not a model's opinion. The app has the same under Skills & hooks and Memory.
+   - **Timeline** (Ctrl+Shift+H): a slider over the text field with a mark for each step, which scrolls the thread there and says what the step was, when, and what it had cost by then.
+
+A second review of all this, from scratch, found that attempts outlived a stopped search, that an attempt which never began counted as failed, that a hidden test file could be written through a link the agent had left, and that a proposed skill could hide lines from a terminal. All are fixed and have tests.
+
+### Phase 6 as built so far
+
+1. **Linux packages** (built 2026-12-28). `npx tauri build --bundles deb` or `rpm`, and `packaging/arch/PKGBUILD`. Each holds the app, its menu entry and the command `telar`, which is the app's own program started with `TELAR_CLI=1`, so there is one program to ship. 17.5 MB, from 61 MB before the release build was stripped. All three were built, unpacked and run from there; none was installed on a clean system. What is built here needs glibc 2.39, so packages for others have to be built on an older system.
+2. **No Flatpak.** Inside its sandbox Telar wouldn't see the user's compilers, git setup, language servers or MCP servers, and bubblewrap can't be counted on to nest there. Running everything through `flatpak-spawn --host` would cancel the sandbox the package promises.
+3. **Docs**: `docs/install.md` and `docs/network.md`. The second lists every host Telar contacts, and a test compares it with the source.
+4. **Theme gallery**: in Settings, all 37 themes as small previews.
+5. **Checks on GitHub**: `.github/workflows/check.yml`, not run yet because there is no public repository.
+6. **Schedules** never started: systemd takes no quotes around `WorkingDirectory`. Fixed; a schedule made before 2026-12-28 has to be removed and added again.
+
+Still open, with what each needs:
+
+| | Needs |
+| --- | --- |
+| Licence | A decision. The core says Apache-2.0, the app says nothing, and there is no LICENSE file |
+| Public repository | An address. It allows a home page, the AUR, downloads and the first run of the checks |
+| macOS | A Mac, an Apple developer account, and a sandbox with Seatbelt |
+| Windows | A Windows machine, a signing certificate, and another way for schedules and the sandbox |
+| Auto-update | A signing key and a place for releases |
 
 ---
 

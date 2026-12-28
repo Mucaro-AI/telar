@@ -1,0 +1,12 @@
+prompt = """Phone numbers are kept as text in the column `contacts.phones`, like `home: 555-0101; work: 555-0102`. Move them to a table of their own.
+
+1. Add a migration that creates `contact_phones` with the columns `id`, `contact_id`, `label` and `number`, fills it from the old column, and then removes the column `contacts.phones`. All other data must survive, with the same ids. How to read the old text:
+   - Entries are separated by `;`. An entry is `label: number`, or just a number, which then gets the label `other`.
+   - Spaces around labels and numbers are dropped, labels become lower case, and empty entries are skipped.
+   - If a contact has the same number more than once, only the first one is kept.
+   - The numbers of a contact keep their order (by `contact_phones.id`).
+2. Change `contacts/store.py` to use the new table. Its functions keep their names, arguments and results as their docstrings describe them. Numbers that are added or changed through the store follow the same rules: trimmed, label in lower case (`other` if it is empty), and no number twice for one contact.
+
+The databases in use are at version 3 and get upgraded with `python3 manage.py migrate FILE`."""
+check = "python3 check_migration.py"
+max_turns = 40

@@ -1,0 +1,5 @@
+prompt = """`services/shop/text.js` and `services/admin/text.js` started as the same file, and each has been changed since. Merge them into one file, `lib/text.js`, that both services import, and delete the two copies.
+
+The notes at the top of each copy say what was changed and why. What is marked `fix` was a bug, and the other service still has it: afterwards both services must have every fix. What is marked `wanted` is how that one service wants it: it stays as it is in that service, and the other service must not get it. Apart from the fixes, what the services print does not change."""
+check = "node --test test/hidden_text.test.js"
+max_turns = 30

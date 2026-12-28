@@ -6,16 +6,15 @@ import { LockSimple, Plus, X } from "@phosphor-icons/react"
 import { Button, IconButton } from "@/components/ui/action-button"
 import { Switch } from "@/components/ui/choice-controls"
 import { Confirm, type Question } from "@/components/confirm"
+import { cell, field, Group, Loading, Problem, Row, Section, Select } from "@/components/page"
 import { actions, type State } from "@/lib/session"
 import { readable, shell, type List, type Rules, type Scalar, type SettingsFile, type SettingsPage } from "@/lib/shell"
 import { t } from "@/lib/i18n"
 
-const field = "min-w-0 rounded-lg bg-surface px-3 py-1.5 text-sm outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-60"
-const card = "rounded-xl bg-surface-raised px-4 py-3"
 const base = (p: string) => p.split("/").filter(Boolean).pop() ?? p
-const KINDS: [keyof Rules, string][] = [["allow", t("Runs without asking")], ["ask", t("Always asks")], ["deny", t("Never runs")]]
+const KINDS: [keyof Rules, string, string][] = [["deny", t("Never runs"), "bg-negative"], ["ask", t("Always asks"), "bg-warning"], ["allow", t("Runs without asking"), "bg-positive"]]
 
-export function AgentSettings({ s, flash }: { s: State; flash: (text: string) => void }) {
+export function AgentSettings({ part, s, flash }: { part: "agent" | "safety"; s: State; flash: (text: string) => void }) {
   const [page, setPage] = React.useState<SettingsPage | null>(null)
   const [home, setHome] = React.useState("")
   const [problem, setProblem] = React.useState<string | null>(null)
@@ -29,18 +28,15 @@ export function AgentSettings({ s, flash }: { s: State; flash: (text: string) =>
   const run = (p: Promise<unknown>) => (setProblem(null), p.catch((e) => setProblem(String(e))).then(load))
   const set = (key: Scalar, value: string | number | boolean | null) => run(shell.set(key, value))
 
-  if (!page) return problem && <p role="alert" className="text-xs text-negative">{problem}</p>
+  if (!page) return problem ? <Problem>{problem}</Problem> : <Loading />
   const user = readable(page.user)
   if (!user)
     return (
-      <section className="flex flex-col gap-2">
-        <h3 className="text-xs font-medium text-muted-foreground">{t("New sessions")}</h3>
-        <div role="alert" className={`${card} flex flex-col gap-1.5`}>
-          <p>{t("Your settings file has a mistake, so sessions can't start and nothing can be changed here. Fix it in an editor, then check again.")}</p>
-          <code className="font-mono text-xs break-all whitespace-pre-wrap text-muted-foreground">{page.file}{"\n"}{(page.user as { error: string }).error}</code>
-          <div><Button variant="secondary" size="sm" onClick={load}>{t("Check again")}</Button></div>
-        </div>
-      </section>
+      <div role="alert" className={`${cell} flex flex-col gap-3 rounded-2xl p-5`}>
+        <p className="font-medium">{t("Your settings file has a mistake, so sessions can't start and nothing can be changed here. Fix it in an editor, then check again.")}</p>
+        <code className="rounded-lg bg-surface-inset p-3 font-mono text-xs break-all whitespace-pre-wrap">{page.file}{"\n"}{(page.user as { error: string }).error}</code>
+        <div><Button variant="secondary" size="md" onClick={load}>{t("Check again")}</Button></div>
+      </div>
     )
   const project = readable(page.project)
   const managed = readable(page.managed)
@@ -52,11 +48,11 @@ export function AgentSettings({ s, flash }: { s: State; flash: (text: string) =>
   /** Said under a control when the open project's own file has the last word. */
   const overridden = (v: unknown) => (v == null ? null : t("{project} sets its own: {value}", { project: base(page.folder), value: String(v) }))
   const modelSelect = (key: "model" | "small_model", title: string, none: string, hint: string) => (
-    <Row title={title} hint={overridden(project?.[key]) ?? hint}>
-      <select value={user[key] ?? ""} onChange={(e) => set(key, e.target.value || null)} className={`${field} w-56`}>
+    <Row label title={title} hint={overridden(project?.[key]) ?? hint}>
+      <Select value={user[key] ?? ""} onChange={(e) => set(key, e.target.value || null)}>
         <option value="">{none}</option>
         <Models s={s} also={user[key]} />
-      </select>
+      </Select>
     </Row>
   )
   // The home folder holds keys and logins, and everything above it holds the home folder.
@@ -75,105 +71,138 @@ export function AgentSettings({ s, flash }: { s: State; flash: (text: string) =>
       onYes: add,
     })
   }
-  const folders = (key: "sandbox.writable" | "sandbox.readable", title: string, list: string[] | null) => (
-    <div className="flex flex-col gap-1.5">
-      <div className="flex items-center justify-between gap-3">
-        <span className="text-sm">{title}</span>
-        <Button variant="quiet" size="sm" icon={Plus} iconWeight="bold" onClick={() => addFolder(key)}>{t("Add folder")}</Button>
-      </div>
-      <Entries rows={list ?? []} none={t("None")} onRemove={(f) => run(shell.drop(key, f))} />
-    </div>
+  const folders = (key: "sandbox.writable" | "sandbox.readable", title: string, none: string, list: string[]) => (
+    <Row
+      title={title}
+      hint={list.length ? null : none}
+      below={list.length > 0 && (
+        <ul className="flex flex-col gap-1">
+          {list.map((f) => (
+            <li key={f} className="flex items-center justify-between gap-2 rounded-lg bg-surface-inset py-0.5 ps-3 pe-1">
+              <code className="min-w-0 py-1 font-mono text-xs break-all">{f}</code>
+              <IconButton icon={X} iconWeight="bold" label={t("Remove {name}", { name: f })} onClick={() => run(shell.drop(key, f))} />
+            </li>
+          ))}
+        </ul>
+      )}
+    >
+      <Button variant="secondary" icon={Plus} iconWeight="bold" aria-label={`${title}: ${t("Add folder")}`} onClick={() => addFolder(key)}>{t("Add folder")}</Button>
+    </Row>
   )
+  const fallback = user.fallback ?? []
+  const modelName = (spec: string) => s.models.find((m) => m.spec === spec)?.name ?? spec
 
   return (
     <>
-      <section className="flex flex-col gap-3">
-        <div>
-          <h3 className="text-xs font-medium text-muted-foreground">{t("New sessions")}</h3>
-          <p className="text-xs text-muted-foreground">{t("Changes here and below apply to sessions you start from now on, not to open ones.")}</p>
-        </div>
-        {modelSelect("model", t("Model"), t("The last one you picked"), t("Each new session starts with it. The picker can still change one session."))}
-        {modelSelect("small_model", t("Small model"), t("Same as the main model"), t("For summaries and other side work."))}
-        <div className={`${card} flex flex-col gap-2`}>
-          <Head title={t("Fallback models")} hint={overridden(project?.fallback?.join(", ")) ?? t("Tried in this order when the model can't answer.")} />
-          <Entries rows={user.fallback ?? []} name={(spec) => s.models.find((m) => m.spec === spec)?.name ?? spec} onRemove={(m) => run(shell.drop("fallback", m))} />
-          <select aria-label={t("Add a fallback model")} value="" onChange={(e) => e.target.value && run(shell.add("fallback", e.target.value))} className={field}>
-            <option value="">{t("Add a fallback model")}</option>
-            <Models s={s} not={user.fallback ?? []} />
-          </select>
-        </div>
-        <Row title={t("Effort")} hint={overridden(project?.effort) ?? t("How long the model thinks before it acts. More is slower and costs more.")}>
-          <select value={user.effort ?? ""} onChange={(e) => set("effort", e.target.value || null)} className={`${field} w-56`}>
-            <option value="">{t("The model's own")}</option>
-            <option value="low">{t("Low")}</option>
-            <option value="medium">{t("Medium")}</option>
-            <option value="high">{t("High")}</option>
-          </select>
-        </Row>
-        <SpendLimit key={user.max_cost ?? ""} value={user.max_cost} hint={overridden(project?.max_cost)} onChange={(v) => set("max_cost", v)} onLeave={(v) => shell.set("max_cost", v).then(actions.loadDefaults).catch((e) => flash(String(e)))} flash={flash} />
-      </section>
+      {problem && <Problem>{problem}</Problem>}
+      {part === "agent" && (
+        <>
+          <Section title={t("Models")} hint={t("Changes here apply to sessions you start from now on, not to open ones.")}>
+            <Group>
+              {modelSelect("model", t("Model"), t("The last one you picked"), t("Each new session starts with it. The picker can still change one session."))}
+              {modelSelect("small_model", t("Small model"), t("Same as the main model"), t("For summaries and other side work."))}
+              <Row label title={t("Effort")} hint={overridden(project?.effort) ?? t("How long the model thinks before it acts. More is slower and costs more.")}>
+                <Select value={user.effort ?? ""} onChange={(e) => set("effort", e.target.value || null)}>
+                  <option value="">{t("The model's own")}</option>
+                  <option value="low">{t("Low")}</option>
+                  <option value="medium">{t("Medium")}</option>
+                  <option value="high">{t("High")}</option>
+                </Select>
+              </Row>
+            </Group>
+          </Section>
 
-      <section className="flex flex-col gap-3">
-        <h3 className="text-xs font-medium text-muted-foreground">{t("Sandbox")}</h3>
-        <div className={`${card} flex flex-col gap-4`}>
-          <Switch
-            label={t("Run commands in a sandbox")}
-            description={overridden(project?.sandbox.enabled == null ? null : t(project.sandbox.enabled ? "on" : "off")) ?? t("Commands can write only in the project and the folders below.")}
-            checked={sandboxOn}
-            disabled={fixedOn}
-            onCheckedChange={(on) =>
-              on
-                ? set("sandbox.enabled", true)
-                : setAsk({
-                    title: t("Turn the sandbox off?"),
-                    body: t("Commands in new sessions could then read and change any of your files and use the network, unless a permission prompt stops them."),
-                    yes: t("Turn it off"),
-                    no: t("Keep it on"),
-                    onYes: () => set("sandbox.enabled", false),
-                  })
-            }
-          />
-          {fixedOn && <Locked file={page.managed_file} />}
-          {sandboxOn && page.sandbox_error && <p role="alert" className="text-xs text-warning">{t("The sandbox can't run on this computer: {why}", { why: page.sandbox_error })}</p>}
-          <Switch
-            label={t("Network inside the sandbox")}
-            description={overridden(project?.sandbox.network == null ? null : t(project.sandbox.network ? "on" : "off")) ?? t("Needed to install packages from a command, for example.")}
-            checked={networkOn}
-            disabled={fixedOffline || !sandboxOn}
-            onCheckedChange={(on) =>
-              !on
-                ? set("sandbox.network", false)
-                : setAsk({
-                    title: t("Give sandboxed commands the network?"),
-                    body: t("A command could then send what it can read, your code included, to any address. In some modes sandboxed commands run without asking."),
-                    yes: t("Turn the network on"),
-                    no: t("Keep it off"),
-                    onYes: () => set("sandbox.network", true),
-                  })
-            }
-          />
-          {fixedOffline && <Locked file={page.managed_file} />}
-          {folders("sandbox.writable", t("Folders commands can also change"), user.sandbox.writable)}
-          {folders("sandbox.readable", t("Folders commands can also read"), user.sandbox.readable)}
-        </div>
-      </section>
+          <Section title={t("Fallback models")} hint={overridden(project?.fallback?.join(", ")) ?? t("Tried in this order when the model can't answer.")}>
+            <Group>
+              {fallback.map((m, i) => (
+                <Row key={m} title={<><span className="me-2.5 font-normal text-muted-foreground tabular-nums">{i + 1}</span>{modelName(m)}</>}>
+                  <IconButton icon={X} iconWeight="bold" label={t("Remove {name}", { name: modelName(m) })} onClick={() => run(shell.drop("fallback", m))} />
+                </Row>
+              ))}
+              <div role="listitem" className={cell}>
+                <Select aria-label={t("Add a fallback model")} value="" onChange={(e) => e.target.value && run(shell.add("fallback", e.target.value))} className="w-full">
+                  <option value="">{t("Add a fallback model")}</option>
+                  <Models s={s} not={fallback} />
+                </Select>
+              </div>
+            </Group>
+          </Section>
 
-      <section className="flex flex-col gap-3">
-        <div>
-          <h3 className="text-xs font-medium text-muted-foreground">{t("Permission rules")}</h3>
-          <p className="text-xs text-muted-foreground">{t("“Always” in an approval adds a rule here when you choose this project or all projects.")}</p>
-        </div>
-        <RuleList title={t("All projects")} rules={user.permissions} onRemove={(kind, r) => removeRule(kind, r)} />
-        {Object.entries(user.projects).map(([dir, p]) => (
-          <RuleList key={dir} title={dir} rules={p.permissions} onRemove={(kind, r) => removeRule(kind, r, dir)} />
-        ))}
-        {project && <RuleList title={t("From {project}'s own file", { project: base(page.folder) })} rules={project.permissions} />}
-        {managed && <RuleList title={t("From the managed policy")} rules={{ ...managed.permissions, allow: [] }} />}
-        {page.managed && !managed && <p role="alert" className="text-xs text-negative">{t("The managed policy can't be read, so agents may only read: {why}", { why: (page.managed as { error: string }).error })}</p>}
-      </section>
+          <Section title={t("Spending")}>
+            <Group>
+              <SpendLimit key={user.max_cost ?? ""} value={user.max_cost} hint={overridden(project?.max_cost)} onChange={(v) => set("max_cost", v)} onLeave={(v) => shell.set("max_cost", v).then(actions.loadDefaults).catch((e) => flash(String(e)))} flash={flash} />
+            </Group>
+          </Section>
+        </>
+      )}
 
-      {problem && <p role="alert" className="text-xs text-negative">{problem}</p>}
-      <p className="text-xs text-muted-foreground">
+      {part === "safety" && (
+        <>
+          <Section title={t("Sandbox")} hint={t("Keeps the commands of new sessions away from the rest of your computer.")}>
+            <Group>
+              <div role="listitem" className={`${cell} flex flex-col gap-2`}>
+                <Switch
+                  className="flex-row-reverse justify-between"
+                  label={t("Run commands in a sandbox")}
+                  description={overridden(project?.sandbox.enabled == null ? null : t(project.sandbox.enabled ? "on" : "off")) ?? t("Commands can write only in the project and the folders below.")}
+                  checked={sandboxOn}
+                  disabled={fixedOn}
+                  onCheckedChange={(on) =>
+                    on
+                      ? set("sandbox.enabled", true)
+                      : setAsk({
+                          title: t("Turn the sandbox off?"),
+                          body: t("Commands in new sessions could then read and change any of your files and use the network, unless a permission prompt stops them."),
+                          yes: t("Turn it off"),
+                          no: t("Keep it on"),
+                          onYes: () => set("sandbox.enabled", false),
+                        })
+                  }
+                />
+                {fixedOn && <Locked file={page.managed_file} />}
+                {sandboxOn && page.sandbox_error && <p role="alert" className="text-xs text-warning">{t("The sandbox can't run on this computer: {why}", { why: page.sandbox_error })}</p>}
+              </div>
+              <div role="listitem" className={`${cell} flex flex-col gap-2`}>
+                <Switch
+                  className="flex-row-reverse justify-between"
+                  label={t("Network inside the sandbox")}
+                  description={overridden(project?.sandbox.network == null ? null : t(project.sandbox.network ? "on" : "off")) ?? t("Needed to install packages from a command, for example.")}
+                  checked={networkOn}
+                  disabled={fixedOffline || !sandboxOn}
+                  onCheckedChange={(on) =>
+                    !on
+                      ? set("sandbox.network", false)
+                      : setAsk({
+                          title: t("Give sandboxed commands the network?"),
+                          body: t("A command could then send what it can read, your code included, to any address. In some modes sandboxed commands run without asking."),
+                          yes: t("Turn the network on"),
+                          no: t("Keep it off"),
+                          onYes: () => set("sandbox.network", true),
+                        })
+                  }
+                />
+                {fixedOffline && <Locked file={page.managed_file} />}
+              </div>
+              {folders("sandbox.writable", t("Folders commands can also change"), t("Only the project."), user.sandbox.writable ?? [])}
+              {folders("sandbox.readable", t("Folders commands can also read"), t("None besides the ones above."), user.sandbox.readable ?? [])}
+            </Group>
+          </Section>
+
+          <Section title={t("Permission rules")} hint={t("“Always” in an approval adds a rule here when you choose this project or all projects.")}>
+            <div className="flex flex-col gap-5">
+              <RuleList title={t("All projects")} rules={user.permissions} onRemove={(kind, r) => removeRule(kind, r)} />
+              {Object.entries(user.projects).map(([dir, p]) => (
+                <RuleList key={dir} title={dir} rules={p.permissions} onRemove={(kind, r) => removeRule(kind, r, dir)} />
+              ))}
+              {project && <RuleList title={t("From {project}'s own file", { project: base(page.folder) })} rules={project.permissions} />}
+              {managed && <RuleList title={t("From the managed policy")} rules={{ ...managed.permissions, allow: [] }} />}
+              {page.managed && !managed && <Problem>{t("The managed policy can't be read, so agents may only read: {why}", { why: (page.managed as { error: string }).error })}</Problem>}
+            </div>
+          </Section>
+        </>
+      )}
+
+      <p className="px-1 text-xs break-words text-muted-foreground">
         {t("Saved in {file}. Your comments stay, and the previous version is kept next to it as settings.toml.bak.", { file: page.file })}
       </p>
       <Confirm ask={ask} onClose={() => setAsk(null)} />
@@ -204,24 +233,6 @@ function Models({ s, also, not = [] }: { s: State; also?: string | null; not?: s
   )
 }
 
-function Head({ title, hint }: { title: string; hint?: string | null }) {
-  return (
-    <span className="flex min-w-0 flex-col">
-      <span className="font-medium">{title}</span>
-      {hint && <span className="text-xs text-muted-foreground">{hint}</span>}
-    </span>
-  )
-}
-
-function Row({ title, hint, children }: { title: string; hint?: string | null; children: React.ReactNode }) {
-  return (
-    <label className={`${card} flex flex-wrap items-center justify-between gap-x-4 gap-y-2`}>
-      <span className="min-w-40 flex-1"><Head title={title} hint={hint} /></span>
-      {children}
-    </label>
-  )
-}
-
 function Locked({ file }: { file: string }) {
   return (
     <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
@@ -230,34 +241,24 @@ function Locked({ file }: { file: string }) {
   )
 }
 
-/** A list of texts, each with a button that takes it out. */
-function Entries({ rows, name = (r) => r, none, onRemove }: { rows: string[]; name?: (r: string) => string; none?: string; onRemove?: (r: string) => void }) {
-  if (!rows.length) return none ? <p className="text-xs text-muted-foreground">{none}</p> : null
-  return (
-    <ul className="flex flex-col gap-1">
-      {rows.map((r) => (
-        <li key={r} className="flex items-center justify-between gap-2 rounded-lg bg-surface py-0.5 ps-2.5 pe-0.5">
-          <code className="min-w-0 py-1 font-mono text-xs break-all">{name(r)}</code>
-          {onRemove && <IconButton icon={X} iconWeight="bold" label={t("Remove {name}", { name: name(r) })} size="sm" onClick={() => onRemove(r)} />}
-        </li>
-      ))}
-    </ul>
-  )
-}
-
 function RuleList({ title, rules, onRemove }: { title: string; rules: SettingsFile["permissions"]; onRemove?: (kind: keyof Rules, rule: string) => void }) {
-  const kinds = KINDS.filter(([k]) => rules[k].length)
-  if (!kinds.length && !onRemove) return null
+  const rows = KINDS.flatMap(([kind, label, tone]) => rules[kind].map((rule) => ({ kind, label, tone, rule })))
+  if (!rows.length && !onRemove) return null
   return (
-    <div className={`${card} flex flex-col gap-2`}>
-      <h4 className="font-medium break-all">{title}</h4>
-      {!kinds.length && <p className="text-xs text-muted-foreground">{t("No rules yet.")}</p>}
-      {kinds.map(([k, label]) => (
-        <div key={k} className="flex flex-col gap-1">
-          <p className="text-xs text-muted-foreground">{label}</p>
-          <Entries rows={rules[k]} onRemove={onRemove && ((r) => onRemove(k, r))} />
-        </div>
-      ))}
+    <div className="flex flex-col gap-2">
+      <h3 className="px-1 text-[0.8125rem] break-all text-muted-foreground">{title}</h3>
+      <Group>
+        {rows.length ? rows.map(({ kind, label, tone, rule }) => (
+          <div key={kind + rule} role="listitem" className="flex min-h-11 items-center gap-3 bg-surface ps-4 pe-2 text-sm">
+            <code className="min-w-0 flex-1 py-2 font-mono text-[0.8125rem] break-all">{rule}</code>
+            <span className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
+              <span aria-hidden="true" className={`size-1.5 rounded-full ${tone}`} />
+              {label}
+            </span>
+            {onRemove && <IconButton icon={X} iconWeight="bold" label={t("Remove {name}", { name: rule })} onClick={() => onRemove(kind, rule)} />}
+          </div>
+        )) : <p className={`${cell} text-muted-foreground`}>{t("No rules yet.")}</p>}
+      </Group>
     </div>
   )
 }
@@ -281,7 +282,7 @@ function SpendLimit({ value, hint, onChange, onLeave, flash }: { value: number |
   })
   React.useEffect(() => () => leave(), [])
   return (
-    <Row title={t("Stop a session at")} hint={bad ? t("Type an amount above 0, or leave it empty for no limit.") : hint ?? t("Empty means no limit.")}>
+    <Row label title={t("Stop a session at")} hint={bad ? t("Type an amount above 0, or leave it empty for no limit.") : hint ?? t("Empty means no limit.")}>
       <span className="flex items-center gap-1">
         <span className="text-muted-foreground">$</span>
         <input inputMode="decimal" aria-invalid={bad} value={text} onChange={(e) => setText(e.target.value)} onBlur={() => commit()} onKeyDown={(e) => e.key === "Enter" && commit()} placeholder={t("none")} className={`${field} w-20 text-end tabular-nums`} />

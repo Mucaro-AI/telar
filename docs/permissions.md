@@ -104,7 +104,7 @@ If something must not happen, turn the sandbox on and leave its network off.
 
 ## The sandbox
 
-Linux only; it needs bubblewrap. `telar doctor` says whether it works. Turn it on in Settings, for one run with `telar run --sandbox`, or in `settings.toml`:
+Linux only; it needs bubblewrap. `telar doctor` says whether it works. Turn it on in Settings, Safety, for one run with `telar run --sandbox`, or in `settings.toml`:
 
 ```toml
 [sandbox]
@@ -137,7 +137,7 @@ telar trust                 # the current folder
 telar trust --remove
 ```
 
-In the app: open Installed from the command palette (Ctrl+K) and choose Review. Both show the list first and then ask. Without a terminal, in a script, the command trusts at once and prints the list.
+In the app: open Skills & hooks and choose Review. Both show the list first and then ask. Without a terminal, in a script, the command trusts at once and prints the list.
 
 | In a folder you don't trust | |
 | --- | --- |

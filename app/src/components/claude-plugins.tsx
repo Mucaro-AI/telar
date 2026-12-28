@@ -2,6 +2,7 @@
 // computer is listed beside its switch, so it can be read before turning it on.
 import * as React from "react"
 import { Switch } from "@/components/ui/choice-controls"
+import { cell, Group, Problem, Section } from "@/components/page"
 import { shell } from "@/lib/shell"
 import type { Harness } from "@/lib/session"
 import { t } from "@/lib/i18n"
@@ -18,16 +19,13 @@ export function ClaudePlugins({ plugins, onChanged }: { plugins: Harness["plugin
     saved.then(onChanged, (e) => setProblem(String(e))).finally(() => setBusy(false))
   }
   return (
-    <section className="flex flex-col gap-1">
-      <h3 className="px-1 text-xs font-medium text-muted-foreground">{t("Plugins from Claude Code")}</h3>
-      <p className="px-1 pb-1 text-xs text-muted-foreground">
-        {t("Their commands work here when you type them. Turned on, the agent also sees their skills and subagents, which makes every prompt longer, and their hooks and MCP servers run, also those that a later update by Claude Code brings: Telar doesn't ask again. Applies to new sessions.")}
-      </p>
+    <Section title={t("Plugins from Claude Code")} hint={t("Their commands work here when you type them. Turned on, the agent also sees their skills and subagents, which makes every prompt longer, and their hooks and MCP servers run, also those that a later update by Claude Code brings: Telar doesn't ask again. Applies to new sessions.")}>
+      <Group>
       {rows.map((p) => {
         const runs = [...p.hooks, ...p.servers]
         return (
-          <div key={p.claude} className="flex flex-col gap-2 rounded-xl bg-surface/60 px-3 py-2.5 text-sm">
-            <Switch label={p.version ? `${p.name} ${p.version}` : p.name} description={p.description} checked={p.on} disabled={busy} onCheckedChange={(on) => turn(p.claude!, on)} />
+          <div key={p.claude} role="listitem" className={`${cell} flex flex-col gap-2`}>
+            <Switch className="flex-row-reverse justify-between" label={p.version ? `${p.name} ${p.version}` : p.name} description={p.description} checked={p.on} disabled={busy} onCheckedChange={(on) => turn(p.claude!, on)} />
             {runs.length > 0 && (
               <details className="text-xs text-muted-foreground">
                 <summary className="w-fit cursor-pointer rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-brand">
@@ -41,7 +39,8 @@ export function ClaudePlugins({ plugins, onChanged }: { plugins: Harness["plugin
           </div>
         )
       })}
-      {problem && <p role="alert" className="px-1 text-xs text-negative">{problem}</p>}
-    </section>
+      </Group>
+      {problem && <Problem>{problem}</Problem>}
+    </Section>
   )
 }

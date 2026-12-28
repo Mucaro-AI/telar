@@ -2,5 +2,7 @@
 members = ["core", "app/src-tauri"]
 resolver = "3"
 
+# Without symbols the app is 43 MB and not 258. `lto = true` with one codegen unit makes it 32,
+# but it starts no faster, and each rebuild of the command takes over twice as long.
 [profile.release]
-debug = "line-tables-only"
+strip = true

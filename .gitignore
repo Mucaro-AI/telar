@@ -12,3 +12,7 @@ spikes/**/out/
 *.log
 # Made-up logs that eval tasks work on
 !evals/**/*.log
+# What makepkg leaves
+packaging/arch/src/
+packaging/arch/pkg/
+*.pkg.tar.*

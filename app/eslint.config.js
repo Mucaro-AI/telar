@@ -6,7 +6,9 @@ import tseslint from 'typescript-eslint'
 import { defineConfig, globalIgnores } from 'eslint/config'
 
 export default defineConfig([
-  globalIgnores(['dist']),
+  // Besides the build: parts copied from registries, which keep their own style so that they
+  // can be compared with a newer version, and the measurements of the first spike.
+  globalIgnores(['dist', 'src/components/ui', 'src/components/cilo', 'src/hooks/use-mobile.ts', 'src/bench']),
   {
     files: ['**/*.{ts,tsx}'],
     extends: [

@@ -49,7 +49,7 @@ For llama.cpp, Telar looks at `http://127.0.0.1:8080`. Set `LLAMA_HOST` to chang
 
 ## Your own OpenAI-compatible server
 
-LM Studio, vLLM, Groq and others speak the same API. In the app: Settings, Your own servers, Add a server. Or write `~/.config/telar/providers.toml`:
+LM Studio, vLLM, Groq and others speak the same API. In the app: Settings, Providers, Add a server. Or write `~/.config/telar/providers.toml`:
 
 ```toml
 [lab]

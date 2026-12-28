@@ -1,0 +1,14 @@
+[
+  {"id": "alder", "name": "Alder & Sons", "plan": "basic", "days_late": 16},
+  {"id": "birch", "name": "Birch Printing", "plan": "basic",
+   "settings": {"discount": {"percent": 15, "min_total": 10000}, "footer": ["Thank you for ten years of business."]}},
+  {"id": "cobalt", "name": "Cobalt Farms", "plan": "basic", "days_late": 15},
+  {"id": "dune", "name": "Dune Logistics", "plan": "partner",
+   "settings": {"surcharges": {"Weekend": 0, "Customs": 2500}}},
+  {"id": "ember", "name": "Ember Studio", "plan": "partner", "days_late": 20,
+   "settings": {"reminder": {"tone": "firm", "fee": 1000}}},
+  {"id": "fjord", "name": "Fjord Relief", "plan": "nonprofit", "days_late": 21},
+  {"id": "grove", "name": "Grove Hotel", "plan": "partner", "days_late": 14,
+   "settings": {"currency": "GBP"}},
+  {"id": "harbor", "name": "Harbor Clinic", "plan": "basic", "days_late": 3}
+]

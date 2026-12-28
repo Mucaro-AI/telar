@@ -257,6 +257,17 @@ impl Checkpoints {
         Ok(out)
     }
 
+    /// When each of `commits` was made, in milliseconds since 1970. Ones that are gone, or were
+    /// never commits, are left out, and all of them when the folder or git is missing.
+    pub async fn times(&self, commits: &[&str]) -> std::collections::HashMap<String, i64> {
+        let ids: Vec<&str> = commits.iter().copied().filter(|c| is_id(c).is_ok()).collect();
+        if ids.is_empty() {
+            return Default::default();
+        }
+        let out = self.git_raw(&["log", "--no-walk", "--ignore-missing", "--format=%H %ct", "--stdin"], Some(ids.join("\n").as_bytes()), false).await.unwrap_or_default();
+        String::from_utf8_lossy(&out).lines().filter_map(|l| l.split_once(' ')).filter_map(|(id, s)| Some((id.to_string(), s.parse::<i64>().ok()? * 1000))).collect()
+    }
+
     /// A file's content at `commit`, or None when it didn't exist then. An error when the
     /// checkpoint doesn't know, because the file was left out of it.
     pub async fn file_at(&self, commit: &str, rel: &str) -> Result<Option<Vec<u8>>> {
@@ -345,6 +356,19 @@ impl Checkpoints {
         let _one = self.lock().await?;
         let now = self.snap(&format!("before restoring {commit}")).await?;
         self.go_back(now, commit).await
+    }
+
+    /// Writes the files as they were at `commit` into `to`, an empty folder.
+    pub async fn copy_to(&self, commit: &str, to: &Path) -> Result<()> {
+        if commit.is_empty() || !commit.bytes().all(|b| b.is_ascii_hexdigit()) {
+            bail!("{commit:?} is not a snapshot");
+        }
+        let _one = self.lock().await?;
+        if self.git(&["ls-tree", "--name-only", commit]).await?.trim().is_empty() {
+            return Ok(()); // the folder was empty, and git finds nothing to check out
+        }
+        // The index then says what `to` holds, which the next snapshot looks at afresh.
+        Self { git_dir: self.git_dir.clone(), root: to.into() }.git(&["checkout", "-q", "-f", commit, "--", "."]).await.map(drop)
     }
 
     /// What `restore` would do now.
@@ -745,6 +769,21 @@ mod tests {
         tokio::time::timeout(Duration::from_secs(20), cp.snapshot("turn 3")).await.unwrap().unwrap();
         busy.await.unwrap().unwrap();
         assert!(cp.git_dir.join(UNFINISHED).exists(), "the next time goes on with it");
+    }
+
+    /// A session's log has no times, but its checkpoints do. One that was cleaned up, or an id from
+    /// a damaged log, doesn't take the others along.
+    #[tokio::test]
+    async fn a_checkpoint_knows_when_it_was_made() {
+        let (data, proj) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let cp = Checkpoints::new(data.path(), proj.path());
+        assert!(cp.times(&["ab"]).await.is_empty(), "no shadow repo yet");
+        let id = cp.snapshot("turn 1").await.unwrap();
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64;
+        let times = cp.times(&["--all", &"1".repeat(40), &id]).await;
+        assert_eq!(times.keys().collect::<Vec<_>>(), [&id]);
+        assert!((now - times[&id]).abs() < 20_000, "{times:?} {now}");
+        assert!(cp.times(&["--all", &"1".repeat(40)]).await.is_empty());
     }
 
     /// Commits come from a session's log, which may not be Telar's own work.

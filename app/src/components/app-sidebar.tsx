@@ -20,6 +20,7 @@ import {
   PlusIcon,
   SearchIcon,
   Settings2Icon,
+  SparklesIcon,
   Trash2Icon,
 } from "lucide-react"
 
@@ -86,9 +87,8 @@ export function AppSidebar({
   connected,
   localModels,
   onSettings,
-  onInstalled,
-  onBoard,
-  onMemory,
+  page,
+  onPage,
   onModels,
   onShortcuts,
   cwd,
@@ -105,10 +105,10 @@ export function AppSidebar({
   onSelect: (id: string) => void
   connected: Record<string, string | null>
   localModels: number
-  onSettings: () => void
-  onInstalled: () => void
-  onBoard: () => void
-  onMemory: () => void
+  onSettings: (tab?: "providers") => void
+  /** The page shown in place of the session. */
+  page: string | null
+  onPage: (page: "board" | "installed" | "memory" | "improve") => void
   onModels: () => void
   onShortcuts: () => void
   cwd: string
@@ -122,10 +122,11 @@ export function AppSidebar({
   // On a narrow window the sidebar covers the page, so choosing something closes it.
   const go = (fn: () => void) => () => (setOpenMobile(false), fn())
   const nav = [
-    { title: t("Board"), icon: LayoutGridIcon, onClick: onBoard, count: live },
-    { title: t("Skills & hooks"), icon: BlocksIcon, onClick: onInstalled },
-    { title: t("Memory"), icon: BrainIcon, onClick: onMemory },
-    { title: t("Models"), icon: CpuIcon, onClick: onModels },
+    { id: "board", title: t("Board"), icon: LayoutGridIcon, onClick: () => onPage("board"), count: live },
+    { id: "installed", title: t("Skills & hooks"), icon: BlocksIcon, onClick: () => onPage("installed") },
+    { id: "memory", title: t("Memory"), icon: BrainIcon, onClick: () => onPage("memory") },
+    { id: "improve", title: t("Improve"), icon: SparklesIcon, onClick: () => onPage("improve") },
+    { id: "models", title: t("Models"), icon: CpuIcon, onClick: onModels },
   ]
   return (
     <Sidebar collapsible="icon" className="border-none">
@@ -158,7 +159,7 @@ export function AppSidebar({
             <Projects cwd={cwd} go={go} flash={flash} />
             {nav.map((n) => (
               <SidebarMenuItem key={n.title}>
-                <SidebarMenuButton tooltip={n.title} onClick={go(n.onClick)}>
+                <SidebarMenuButton tooltip={n.title} isActive={page === n.id} aria-current={page === n.id ? "page" : undefined} onClick={go(n.onClick)}>
                   <n.icon />
                   <span>{n.title}</span>
                   {!!n.count && <span className="ms-auto rounded-full bg-brand/15 px-1.5 text-[0.6875rem] font-medium text-foreground">{n.count}</span>}
@@ -176,7 +177,7 @@ export function AppSidebar({
         <SidebarMenu>
           <SidebarMenuItem>
             <DropdownMenu>
-              <DropdownMenuTrigger render={<SidebarMenuButton size="lg" tooltip={t("Providers and settings")} />}>
+              <DropdownMenuTrigger render={<SidebarMenuButton size="lg" isActive={page === "settings"} tooltip={t("Providers and settings")} />}>
                 <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-surface-raised text-xs font-medium">
                   <PlugIcon className="size-4" />
                 </span>
@@ -192,9 +193,9 @@ export function AppSidebar({
               <DropdownMenuContent side="top" align="start" className="w-64">
                 <DropdownMenuGroup>
                   <DropdownMenuLabel>{t("Providers")}</DropdownMenuLabel>
-                  <DropdownMenuItem onClick={go(onSettings)}>OpenRouter <DropdownMenuShortcut>{t(connected.openrouter ? "connected" : "connect")}</DropdownMenuShortcut></DropdownMenuItem>
-                  <DropdownMenuItem onClick={go(onSettings)}>Cloudflare AI Gateway <DropdownMenuShortcut>{t(connected.cloudflare ? "connected" : "connect")}</DropdownMenuShortcut></DropdownMenuItem>
-                  <DropdownMenuItem onClick={go(onSettings)}>Anthropic <DropdownMenuShortcut>{t(connected.anthropic ? "connected" : "connect")}</DropdownMenuShortcut></DropdownMenuItem>
+                  <DropdownMenuItem onClick={go(() => onSettings("providers"))}>OpenRouter <DropdownMenuShortcut>{t(connected.openrouter ? "connected" : "connect")}</DropdownMenuShortcut></DropdownMenuItem>
+                  <DropdownMenuItem onClick={go(() => onSettings("providers"))}>Cloudflare AI Gateway <DropdownMenuShortcut>{t(connected.cloudflare ? "connected" : "connect")}</DropdownMenuShortcut></DropdownMenuItem>
+                  <DropdownMenuItem onClick={go(() => onSettings("providers"))}>Anthropic <DropdownMenuShortcut>{t(connected.anthropic ? "connected" : "connect")}</DropdownMenuShortcut></DropdownMenuItem>
                   <DropdownMenuItem disabled>Ollama <DropdownMenuShortcut>{localModels ? t(localModels === 1 ? "{n} model" : "{n} models", { n: localModels }) : t("not running")}</DropdownMenuShortcut></DropdownMenuItem>
                 </DropdownMenuGroup>
                 <DropdownMenuSeparator />
@@ -225,7 +226,7 @@ export function AppSidebar({
                 </DropdownMenuGroup>
                 <DropdownMenuSeparator />
                 <DropdownMenuGroup>
-                  <DropdownMenuItem onClick={go(onSettings)}><Settings2Icon /> {t("Settings")} <KeyCombo keys={KEYS.settings} labels={ui.keys} className="ms-auto" /></DropdownMenuItem>
+                  <DropdownMenuItem onClick={go(() => onSettings())}><Settings2Icon /> {t("Settings")} <KeyCombo keys={KEYS.settings} labels={ui.keys} className="ms-auto" /></DropdownMenuItem>
                   <DropdownMenuItem onClick={go(onShortcuts)}><KeyboardIcon /> {t("Keyboard shortcuts")} <KeyCombo keys={KEYS.shortcuts} labels={ui.keys} className="ms-auto" /></DropdownMenuItem>
                 </DropdownMenuGroup>
               </DropdownMenuContent>

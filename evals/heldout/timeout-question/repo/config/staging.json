@@ -1,0 +1,20 @@
+{
+  "*": {
+    "timeout_s": "x1.5"
+  },
+  "fraud": {
+    "url": "http://fraud-stub.internal:9001",
+    "retries": 0
+  },
+  "ledger": {
+    "url": "http://ledger-staging.internal:8117",
+    "retries": 4
+  },
+  "mail": {
+    "url": "http://mail-sink.internal:9025"
+  },
+  "rates": {
+    "timeout_s": "x2",
+    "pause_s": 0.1
+  }
+}

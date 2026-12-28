@@ -34,7 +34,7 @@ use crate::providers::Provider;
 use crate::session::Ev;
 use crate::workspace::{Workspace, container_cli};
 
-#[derive(Deserialize, Default)]
+#[derive(Deserialize, Default, Clone)]
 pub struct Spec {
     pub prompt: String,
     /// Command run in the work folder after the run; exit 0 passes.
@@ -54,7 +54,7 @@ pub struct Spec {
     pub image: Option<Image>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone)]
 pub struct Criterion {
     pub criterion: String,
     #[serde(default = "one")]
@@ -66,11 +66,13 @@ fn one() -> f64 {
 }
 
 /// A container task: a prebuilt image, or None to build `environment/`.
+#[derive(Clone)]
 pub struct Image {
     pub name: Option<String>,
     pub verify_timeout: u64,
 }
 
+#[derive(Clone)]
 pub struct Task {
     pub name: String,
     pub dir: PathBuf,
@@ -95,6 +97,21 @@ pub struct Record {
     pub session: String,
     /// Why it failed: grader output tail or the run's error.
     pub note: String,
+    /// Fingerprint of the harness tree it ran with (`Opts::tree`); empty without one.
+    #[serde(default)]
+    pub tree: String,
+    /// Dollars for judging it by a rubric, which `cost` leaves out: the agent didn't spend them.
+    #[serde(default)]
+    pub judged: f64,
+}
+
+impl Record {
+    /// Tokens as one number, at the price ratios most hosted models have: a cached input
+    /// token costs a tenth of a new one, an output token five times as much. Unlike `cost`
+    /// it also tells free models apart.
+    pub fn weighted(&self) -> f64 {
+        self.input.saturating_sub(self.cached) as f64 + 0.1 * self.cached as f64 + 5.0 * self.output as f64
+    }
 }
 
 pub struct Opts {
@@ -110,6 +127,26 @@ pub struct Opts {
     pub exe: PathBuf,
     /// Environment for the attempts (TELAR_OFF, TELAR_CONTEXT).
     pub env: Vec<(String, String)>,
+    /// A harness tree the attempts use on top of the defaults (TELAR_TREE).
+    pub tree: Option<PathBuf>,
+    /// No attempt starts once those of this call have cost this many dollars.
+    pub max_cost: Option<f64>,
+    /// Trust the tasks' project folders: their hooks and servers run, outside the sandbox.
+    pub trust: bool,
+    /// More folders the attempts' commands can't see, such as other tasks.
+    pub hide: Vec<PathBuf>,
+}
+
+impl Opts {
+    /// What the commands of an attempt at `t`, and its check, see nothing of: the home folder
+    /// but the project and the Rust toolchain. Models do go looking for the answers, and one
+    /// found them in another agent's transcript, so a list of folders to hide isn't enough.
+    /// The graders, the results and the data home are listed too, as they may be outside it.
+    fn hidden(&self, t: &Task) -> Vec<PathBuf> {
+        let mut all = vec![crate::session::home(), t.dir.parent().unwrap_or(&t.dir).to_path_buf(), self.out.clone(), crate::session::data_home()];
+        all.extend(self.hide.iter().cloned());
+        all.into_iter().map(|h| std::path::absolute(&h).unwrap_or(h)).collect()
+    }
 }
 
 #[derive(Deserialize)]
@@ -132,7 +169,7 @@ struct HarborTimeout {
     timeout_sec: Option<f64>,
 }
 
-fn load_spec(d: &Path, name: &str) -> Result<Spec> {
+pub(crate) fn load_spec(d: &Path, name: &str) -> Result<Spec> {
     let toml_text = std::fs::read_to_string(d.join("task.toml"))?;
     if d.join("instruction.md").exists() {
         let h: Harbor = toml::from_str(&toml_text).with_context(|| format!("{name}/task.toml"))?;
@@ -159,7 +196,7 @@ pub fn load(dir: &Path, only: &[String]) -> Result<Vec<Task>> {
     let mut dirs: Vec<PathBuf> = if dir.join("task.toml").exists() {
         vec![dir.to_path_buf()]
     } else {
-        std::fs::read_dir(dir).with_context(|| format!("reading {}", dir.display()))?.filter_map(|e| e.ok()).map(|e| e.path()).filter(|p| p.join("task.toml").exists()).collect()
+        std::fs::read_dir(dir).with_context(|| format!("reading {}", dir.display()))?.filter_map(|e| e.ok()).filter(|e| !e.file_name().to_string_lossy().starts_with('.')).map(|e| e.path()).filter(|p| p.join("task.toml").exists()).collect()
     };
     dirs.sort();
     let mut tasks = vec![];
@@ -178,7 +215,7 @@ pub fn load(dir: &Path, only: &[String]) -> Result<Vec<Task>> {
 }
 
 /// FNV-1a over every file's relative path and bytes: changes when the task changes.
-fn fingerprint(dir: &Path) -> Result<String> {
+pub(crate) fn fingerprint(dir: &Path) -> Result<String> {
     let mut files: Vec<PathBuf> = ignore::WalkBuilder::new(dir).standard_filters(false).build().filter_map(|e| e.ok()).filter(|e| e.file_type().is_some_and(|t| t.is_file())).map(|e| e.into_path()).collect();
     files.sort();
     let mut h: u64 = 0xcbf29ce484222325;
@@ -198,23 +235,32 @@ pub fn read_results(out: &Path) -> Vec<Record> {
 /// records for the current task versions, old and new.
 pub async fn run(tasks: Vec<Task>, o: Opts, progress: impl Fn(&Record) + Send + Sync + 'static) -> Result<Vec<Record>> {
     std::fs::create_dir_all(&o.out)?;
-    let key = |r: &Record| (r.task.clone(), r.run, r.model.clone(), r.fp.clone());
+    let tree = match &o.tree {
+        Some(t) if !t.is_dir() => bail!("{} is not a folder", t.display()),
+        Some(t) => fingerprint(t)?,
+        None => String::new(),
+    };
+    let key = |r: &Record| (r.task.clone(), r.run, r.model.clone(), r.fp.clone(), r.tree.clone());
     // Attempts that ended on a provider or harness error run again on resume.
     let done: HashSet<_> = read_results(&o.out).iter().filter(|r| !infra_error(r)).map(key).collect();
     let file = Arc::new(Mutex::new(std::fs::OpenOptions::new().create(true).append(true).open(o.out.join("results.jsonl"))?));
     let sem = Arc::new(tokio::sync::Semaphore::new(o.workers.max(1)));
-    let (o, progress) = (Arc::new(o), Arc::new(progress));
+    let (o, progress, spent) = (Arc::new(o), Arc::new(progress), Arc::new(Mutex::new(0.0)));
     let mut set = tokio::task::JoinSet::new();
     let tasks: Vec<Arc<Task>> = tasks.into_iter().map(Arc::new).collect();
     for t in &tasks {
         for run in 1..=o.runs {
-            if done.contains(&(t.name.clone(), run, o.model.clone(), t.fp.clone())) {
+            if done.contains(&(t.name.clone(), run, o.model.clone(), t.fp.clone(), tree.clone())) {
                 continue;
             }
-            let (t, o, sem, file, progress) = (t.clone(), o.clone(), sem.clone(), file.clone(), progress.clone());
+            let (t, o, sem, file, progress, spent, tree) = (t.clone(), o.clone(), sem.clone(), file.clone(), progress.clone(), spent.clone(), tree.clone());
             set.spawn(async move {
                 let _permit = sem.acquire().await;
-                let r = attempt(&t, run, &o).await;
+                if o.max_cost.is_some_and(|m| *spent.lock().unwrap() >= m) {
+                    return Ok(());
+                }
+                let r = Record { tree, ..attempt(&t, run, &o).await };
+                *spent.lock().unwrap() += r.cost + r.judged;
                 writeln!(file.lock().unwrap(), "{}", serde_json::to_string(&r).unwrap())?;
                 progress(&r);
                 anyhow::Ok(())
@@ -224,7 +270,7 @@ pub async fn run(tasks: Vec<Task>, o: Opts, progress: impl Fn(&Record) + Send + 
     while let Some(r) = set.join_next().await {
         r??;
     }
-    let current: HashSet<_> = tasks.iter().flat_map(|t| (1..=o.runs).map(|run| (t.name.clone(), run, o.model.clone(), t.fp.clone()))).collect();
+    let current: HashSet<_> = tasks.iter().flat_map(|t| (1..=o.runs).map(|run| (t.name.clone(), run, o.model.clone(), t.fp.clone(), tree.clone()))).collect();
     // The latest record per attempt: a rerun replaces the error it retried.
     let mut latest: BTreeMap<_, Record> = BTreeMap::new();
     for r in read_results(&o.out).into_iter().filter(|r| current.contains(&key(r))) {
@@ -235,12 +281,13 @@ pub async fn run(tasks: Vec<Task>, o: Opts, progress: impl Fn(&Record) + Send + 
 
 /// The attempt says nothing about the agent: the provider or the harness failed. Other
 /// errors count, such as a request the provider refused because the context overflowed.
-fn infra_error(r: &Record) -> bool {
-    r.reason == "harness_error" || (r.reason == "error" && (crate::agent::transient(r.note.lines().next().unwrap_or("")) || r.note.starts_with(crate::providers::USED_UP)))
+/// A refused key, an empty account or a model that is gone (HTTP 401 to 404) do not.
+pub(crate) fn infra_error(r: &Record) -> bool {
+    r.reason == "harness_error" || (r.reason == "error" && (crate::agent::transient(r.note.lines().next().unwrap_or("")) || r.note.starts_with(crate::providers::USED_UP) || ["HTTP 401", "HTTP 402", "HTTP 403", "HTTP 404"].iter().any(|h| r.note.starts_with(h))))
 }
 
 async fn attempt(t: &Task, run: u32, o: &Opts) -> Record {
-    let mut r = Record { task: t.name.clone(), run, model: o.model.clone(), fp: t.fp.clone(), pass: false, reason: String::new(), turns: 0, input: 0, cached: 0, output: 0, cost: 0.0, secs: 0.0, session: String::new(), note: String::new() };
+    let mut r = Record { task: t.name.clone(), run, model: o.model.clone(), fp: t.fp.clone(), pass: false, reason: String::new(), turns: 0, input: 0, cached: 0, output: 0, cost: 0.0, secs: 0.0, session: String::new(), note: String::new(), tree: String::new(), judged: 0.0 };
     if let Err(e) = attempt_inner(t, run, o, &mut r).await {
         r.reason = "harness_error".into();
         r.note = format!("{e:#}");
@@ -285,29 +332,39 @@ async fn drive(t: &Task, o: &Opts, r: &mut Record, cwd: &Path, c: Option<&Contai
     let mut last_text = String::new();
     for (i, prompt) in std::iter::once(&t.spec.prompt).chain(&t.spec.followups).enumerate() {
         let mut cmd = tokio::process::Command::new(&o.exe);
-        cmd.args(["run", "--json", "--mode", "full", "--trust", "--model", &o.model, "--max-turns"]).arg(t.spec.max_turns.unwrap_or(30).to_string());
+        cmd.args(["run", "--json", "--with-parent", "--mode", "full", "--model", &o.model, "--max-turns"]).arg(t.spec.max_turns.unwrap_or(30).to_string());
         cmd.arg("--cwd").arg(cwd);
+        if o.trust {
+            cmd.arg("--trust");
+        }
         if let Some(c) = c {
             cmd.args(["--container", &c.id, "--container-path", &c.workdir]);
         }
         if i > 0 {
             cmd.args(["--resume", &r.session]);
         }
-        // Local tasks: the agent's commands see nothing of the home folder but the project
-        // and the Rust toolchain. Models do go looking for the answers, and one found them in
-        // another agent's transcript, so a list of folders to hide isn't enough. The graders,
-        // the results and the data home are listed too, as they may be outside the home folder.
         // Without bubblewrap the commands run unsandboxed.
         if c.is_none() && crate::workspace::sandbox_ready().is_ok() {
-            for h in [&crate::session::home(), t.dir.parent().unwrap_or(&t.dir), &o.out, &crate::session::data_home()] {
-                cmd.arg("--hide").arg(std::path::absolute(h).unwrap_or_else(|_| h.to_path_buf()));
+            for h in o.hidden(t) {
+                cmd.arg("--hide").arg(h);
             }
         }
-        cmd.arg(prompt);
-        cmd.envs(o.env.iter().cloned()).env("TELAR_HOME", o.out.join("home")).stdin(std::process::Stdio::null()).stderr(std::process::Stdio::null()).kill_on_drop(true);
-        // ponytail: on timeout only the `telar run` process dies; its tool commands have
-        // their own timeouts (and container commands end with the container).
+        cmd.arg("--").arg(prompt); // it may start with a dash
+        cmd.env_remove("TELAR_TREE");
+        if let Some(t) = &o.tree {
+            cmd.env("TELAR_TREE", std::path::absolute(t)?);
+        }
+        cmd.envs(o.env.iter().cloned()).env("TELAR_HOME", o.out.join("home")).stdin(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).kill_on_drop(true);
         let mut child = cmd.stdout(std::process::Stdio::piped()).spawn()?;
+        // It ends when this closes, also when this process is killed: left alone, it would go on
+        // spending, and write into the folder of the attempt that takes its place.
+        let parent = child.stdin.take();
+        let mut err = child.stderr.take().expect("piped");
+        let err = tokio::spawn(async move {
+            let mut all = vec![];
+            let _ = tokio::io::AsyncReadExt::read_to_end(&mut err, &mut all).await;
+            String::from_utf8_lossy(&all).lines().rfind(|l| !l.trim().is_empty()).map(String::from)
+        });
         let mut lines = tokio::io::BufReader::new(child.stdout.take().expect("piped")).lines();
         let deadline = tokio::time::Instant::now() + Duration::from_secs(t.spec.timeout_s.unwrap_or(1800));
         // What the calls so far used, for a run that never gets to report its totals.
@@ -339,10 +396,17 @@ async fn drive(t: &Task, o: &Opts, r: &mut Record, cwd: &Path, c: Option<&Contai
         }
         (r.input, r.cached, r.output, r.cost) = (r.input + so_far.0, r.cached + so_far.1, r.output + so_far.2, r.cost + so_far.3);
         if r.reason == "timeout" {
+            drop(parent);
+            let _ = tokio::time::timeout(Duration::from_secs(5), child.wait()).await;
             break;
         }
-        child.wait().await?;
-        if matches!(r.reason.as_str(), "error" | "") {
+        let status = child.wait().await?;
+        drop(parent);
+        if r.reason.is_empty() {
+            // No key, a crash: it says nothing about how the agent does.
+            bail!("the attempt ended before it was over ({status}): {}", tokio::time::timeout(Duration::from_secs(2), err).await.ok().and_then(|e| e.ok()).flatten().unwrap_or_else(|| "it didn't say why".into()));
+        }
+        if r.reason == "error" {
             break;
         }
     }
@@ -369,7 +433,8 @@ async fn grade_local(t: &Task, o: &Opts, r: &mut Record, work: &Path, last: &str
         let diff = tokio::process::Command::new("git").args(["diff", "--no-index", "--no-color", "--stat", "-p", "--"]).arg(t.dir.join("repo")).arg(work).output().await?;
         let diff = String::from_utf8_lossy(&diff.stdout).into_owned();
         let judge = Provider::resolve(o.judge.as_deref().unwrap_or(&o.model)).await?;
-        let (text, _) = judge.complete(&format!("eval-{}-r{}-rubric", t.name, r.run), RUBRIC_SYSTEM, rubric_prompt(&t.spec, last, &diff), None).await?;
+        let (text, used) = judge.complete(&format!("eval-{}-r{}-rubric", t.name, r.run), RUBRIC_SYSTEM, rubric_prompt(&t.spec, last, &diff), None).await?;
+        r.judged += judge.paid(used);
         let need = t.spec.rubric_pass.unwrap_or(0.7);
         match rubric_score(&t.spec.rubric, &text) {
             Some((score, _)) if score >= need => {}
@@ -377,9 +442,15 @@ async fn grade_local(t: &Task, o: &Opts, r: &mut Record, work: &Path, last: &str
             None => fails.push(format!("rubric judge gave no usable verdict: {}", text.chars().take(200).collect::<String>())),
         }
     }
+    unlink(&t.dir.join("hidden"), work);
     copy_into(&t.dir.join("hidden"), work).await?;
     if let Some(check) = &t.spec.check {
-        let res = Workspace::new(work)?.exec(check, Duration::from_secs(600)).await?;
+        // It runs what the agent wrote, so it is held in like the agent was; tests may need the network.
+        let mut ws = Workspace::new(work)?;
+        if crate::workspace::sandbox_ready().is_ok() {
+            ws.set_sandbox(crate::workspace::Sandbox { network: true, hidden: o.hidden(t), ..Default::default() })?;
+        }
+        let res = ws.exec(check, Duration::from_secs(600)).await?;
         if res.code != Some(0) {
             fails.push(format!("check `{check}` exited {:?}:\n{}", res.code, tail(&res.output, 15)));
         }
@@ -515,6 +586,18 @@ impl Container {
     }
 }
 
+/// Removes links from `to` where files of `from` will go. The agent may have made them, and
+/// copying over one would write to where it leads, outside the sandbox.
+fn unlink(from: &Path, to: &Path) {
+    for e in ignore::WalkBuilder::new(from).standard_filters(false).build().flatten() {
+        // A folder comes before what is in it, so what is looked at here is never behind a link.
+        let Some(rel) = e.path().strip_prefix(from).ok().filter(|r| !r.as_os_str().is_empty()) else { continue };
+        if to.join(rel).is_symlink() {
+            let _ = std::fs::remove_file(to.join(rel));
+        }
+    }
+}
+
 async fn copy_into(from: &Path, to: &Path) -> Result<()> {
     if !from.is_dir() {
         return Ok(());
@@ -551,14 +634,117 @@ pub fn report(recs: &[Record]) -> String {
     s
 }
 
+/// Two sets of results on the same tasks, `before` and `after`. The p values say how often
+/// chance alone gives a difference this large, from shuffling the attempts of each task
+/// between the two sides: tasks differ far more from each other than the sides do.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Versus {
+    pub tasks: usize,
+    /// Solved and attempted.
+    pub before: (usize, usize),
+    pub after: (usize, usize),
+    /// Change of the success rate, the mean over the tasks.
+    pub success: f64,
+    pub success_p: f64,
+    /// Weighted tokens of a typical attempt, as a factor (`Record::weighted`).
+    pub cost: f64,
+    pub cost_p: f64,
+    /// Weighted tokens spent per solved task, on each side; None when nothing was solved.
+    pub per_solved: (Option<f64>, Option<f64>),
+}
+
+/// None when they have no task in common, in the same version.
+pub fn compare(before: &[Record], after: &[Record]) -> Option<Versus> {
+    // The provider's trouble says nothing about either side.
+    let mut by: BTreeMap<(&str, &str), [Vec<&Record>; 2]> = BTreeMap::new();
+    for (side, recs) in [before, after].into_iter().enumerate() {
+        for r in recs.iter().filter(|r| !infra_error(r)) {
+            by.entry((&r.task, &r.fp)).or_default()[side].push(r);
+        }
+    }
+    by.retain(|_, s| s.iter().all(|s| !s.is_empty()));
+    if by.is_empty() {
+        return None;
+    }
+    let side = |i: usize| by.values().flat_map(move |s| s[i].iter().copied());
+    let count = |i| (side(i).filter(|r| r.pass).count(), side(i).count());
+    let per_solved = |i| (count(i).0 > 0).then(|| side(i).map(Record::weighted).sum::<f64>() / count(i).0 as f64);
+    let values = |f: fn(&Record) -> f64| -> Vec<[Vec<f64>; 2]> { by.values().map(|s| [0, 1].map(|i| s[i].iter().map(|r| f(r)).collect())).collect() };
+    let (success, success_p) = shuffled(&values(|r| r.pass as u8 as f64));
+    let (cost, cost_p) = shuffled(&values(|r| r.weighted().max(1.0).ln()));
+    Some(Versus { tasks: by.len(), before: count(0), after: count(1), success, success_p, cost: cost.exp(), cost_p, per_solved: (per_solved(0), per_solved(1)) })
+}
+
+/// The mean over the tasks of how far the second side's mean is above the first's, and how
+/// often shuffled sides are at least as far apart.
+fn shuffled(tasks: &[[Vec<f64>; 2]]) -> (f64, f64) {
+    const TIMES: usize = 20_000;
+    let mean = |v: &[f64]| v.iter().sum::<f64>() / v.len() as f64;
+    let seen = tasks.iter().map(|[a, b]| mean(b) - mean(a)).sum::<f64>() / tasks.len() as f64;
+    let mut pools: Vec<(Vec<f64>, usize)> = tasks.iter().map(|[a, b]| ([a.as_slice(), b].concat(), a.len())).collect();
+    // xorshift with a fixed start: the same results always give the same answer.
+    let mut x = 0x9e3779b97f4a7c15u64;
+    let mut below = |n: usize| {
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        (x % n as u64) as usize
+    };
+    let mut hits = 0;
+    for _ in 0..TIMES {
+        let mut sum = 0.0;
+        for (v, first) in &mut pools {
+            for i in (1..v.len()).rev() {
+                v.swap(i, below(i + 1));
+            }
+            sum += mean(&v[*first..]) - mean(&v[..*first]);
+        }
+        hits += ((sum / tasks.len() as f64).abs() >= seen.abs() - 1e-9) as usize;
+    }
+    // Counting the real one too keeps it from ever being 0.
+    (seen, (hits + 1) as f64 / (TIMES + 1) as f64)
+}
+
+impl std::fmt::Display for Versus {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        let per = |n: Option<f64>| n.map_or("nothing solved".into(), |n| format!("{:.1}k", n / 1000.0));
+        writeln!(f, "{:<26} {:>14} {:>14}", format!("{} tasks in both", self.tasks), "before", "after")?;
+        writeln!(f, "{:<26} {:>14} {:>14}   {:+.0} points (p = {:.3})", "solved", format!("{}/{}", self.before.0, self.before.1), format!("{}/{}", self.after.0, self.after.1), 100.0 * self.success, self.success_p)?;
+        writeln!(f, "{:<26} {:>14} {:>14}   a typical attempt x{:.2} (p = {:.3})", "weighted tokens per solve", per(self.per_solved.0), per(self.per_solved.1), self.cost, self.cost_p)?;
+        write!(f, "p is how often chance alone gives a difference this large; above 0.05 it may be nothing. Weighted: new input 1, cached 0.1, output 5.")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
+    fn a_comparison_goes_task_by_task() {
+        let rec = |task: &str, fp: &str, run: u32, pass: bool, output: u64| Record { task: task.into(), run, model: "m".into(), fp: fp.into(), pass, reason: "done".into(), turns: 1, input: 1000, cached: 500, output, cost: 0.0, secs: 1.0, session: String::new(), note: String::new(), tree: String::new(), judged: 0.0 };
+        assert_eq!(rec("a", "1", 1, true, 10).weighted(), 500.0 + 50.0 + 50.0);
+        // `a` is dear and `b` cheap; each costs half as much afterwards.
+        let arm = |half: u64| -> Vec<Record> { (0..6).flat_map(|i| [rec("a", "1", i, true, (20_000 + i as u64) / half), rec("b", "1", i, i > 2, (900 + i as u64) / half)]).collect() };
+        let v = compare(&arm(1), &arm(2)).unwrap();
+        assert_eq!((v.tasks, v.before, v.after, v.success), (2, (9, 12), (9, 12), 0.0));
+        assert!((0.45..0.6).contains(&v.cost) && v.cost_p < 0.01 && v.success_p > 0.9, "{v:?}");
+        let same = compare(&arm(1), &arm(1)).unwrap();
+        assert!(same.cost == 1.0 && same.cost_p > 0.9, "{same:?}");
+        // One attempt each proves nothing, however large the difference.
+        assert!(compare(&[rec("a", "1", 1, false, 9000)], &[rec("a", "1", 1, true, 10)]).unwrap().cost_p > 0.9);
+        // An edited task is another task, and the provider's errors are left out.
+        let mut broken = rec("a", "1", 1, false, 0);
+        broken.reason = "harness_error".into();
+        assert!(compare(&[rec("a", "1", 1, true, 10)], &[rec("a", "2", 1, true, 10), broken]).is_none());
+        let none = compare(&[rec("a", "1", 1, false, 10)], &[rec("a", "1", 1, true, 10)]).unwrap().to_string();
+        assert!(none.contains("nothing solved") && none.contains("+100 points"), "{none}");
+    }
+
+    #[test]
     fn a_dropped_connection_reruns_but_a_refused_request_counts() {
         let rec = |reason: &str, note: &str| infra_error(&serde_json::from_value(serde_json::json!({"task": "t", "run": 1, "model": "m", "fp": "f", "pass": false, "reason": reason, "turns": 15, "input": 0, "cached": 0, "output": 0, "cost": 0.0, "secs": 1.0, "session": "", "note": note})).unwrap());
         assert!(rec("error", "stream interrupted: connection reset\ncheck failed") && rec("harness_error", ""));
+        assert!(rec("error", "HTTP 401 Unauthorized from openrouter.ai: no\ncheck failed") && rec("error", "HTTP 402 Payment Required from x"));
         assert!(!rec("error", "HTTP 400: context too long\nrequest to x") && !rec("done", "check failed") && !rec("timeout", ""));
     }
 

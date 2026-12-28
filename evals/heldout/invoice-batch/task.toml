@@ -1,0 +1,9 @@
+prompt = """Some customers get wrong invoices when we print them all in one go. For example, with
+
+    python3 -m billing invoice --all
+
+Cobalt Farms gets a discount it never had, while `python3 -m billing invoice cobalt` prints the right amounts. Cobalt is not the only one affected.
+
+Find the cause and fix it, so that what a customer's invoice or reminder says never depends on which customers were handled before it in the same process. An invoice that is printed by itself is right today and must stay as it is; the data files are right too."""
+check = "python3 check_invoices.py"
+max_turns = 30

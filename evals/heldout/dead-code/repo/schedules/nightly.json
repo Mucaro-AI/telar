@@ -1,0 +1,8 @@
+{
+  "steps": [
+    {"task": "low-stock", "after": "sort", "format": "list"},
+    {"task": "stock-by-shelf", "format": "bars"},
+    {"task": "vat"},
+    {"task": "hooks:announce", "args": {"channel": "ops", "text": "night done"}}
+  ]
+}

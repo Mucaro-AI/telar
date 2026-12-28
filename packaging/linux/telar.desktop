@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Name=Telar
+GenericName=Coding agent
+GenericName[es]=Agente de programación
+Comment=Give a coding agent tasks in your projects and decide what it may do
+Comment[es]=Da tareas a un agente de programación en tus proyectos y decide qué puede hacer
+Exec=telar-app
+Icon=telar-app
+Terminal=false
+Categories=Development;
+Keywords=agent;code;AI;model;
+Keywords[es]=agente;código;IA;modelo;
+StartupNotify=true
+StartupWMClass=telar-app

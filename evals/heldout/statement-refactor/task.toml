@@ -1,0 +1,10 @@
+prompt = """In statement.py, `print_statement` works everything out and prints it in one go. We want to send the same numbers to a web page, so split it up without changing what it prints:
+
+- `compute(account)` does all the calculations and returns a dict with at least these keys: `customer` (the name), `lines` (a list of dicts with at least `label`, `quantity` and `amount`, in the order they are printed; the plan itself has quantity 1, and what is printed as `free` or `included` has amount 0), `subtotal`, `discount` (0 if there is none; positive otherwise), `tax` and `total`. Amounts are the unrounded numbers that are used today. It prints nothing.
+- `render_text(data)` returns the whole statement as one string, using nothing but the dict that `compute` returned. It must also work after that dict went through JSON, so `render_text(json.loads(json.dumps(compute(account))))` gives the same text.
+- `print_statement(account)` stays, and prints exactly what it prints today.
+- `python3 statement.py --json FILE` prints what `compute` returns, as JSON. Without `--json` the command does what it does today.
+
+The printed text must stay the same byte for byte for every account, not only for the samples."""
+check = "python3 check_statement.py"
+max_turns = 30

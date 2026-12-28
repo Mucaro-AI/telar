@@ -1,0 +1,49 @@
+# Builds Telar from the source tree this file lies in: there is no public repository to fetch
+# from yet. Run `makepkg` in this folder. For the AUR it needs a `source`, a `url` and a
+# `license`, and `_root` becomes the unpacked source.
+# Maintainer: Mucaro
+
+pkgname=telar
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Coding agent for your own projects, as an app and a command"
+arch=(x86_64)
+depends=(dbus gcc-libs git glibc gtk3 webkit2gtk-4.1)
+makedepends=(cargo npm)
+optdepends=(
+  'bubblewrap: run the commands of the agent in a sandbox'
+  'org.freedesktop.secrets: keep API keys in the keyring'
+  'xdg-utils: open sign-in pages in the browser'
+  'github-cli: open pull requests'
+)
+# No C code compiled for gcc's LTO: the Rust linker can't read it.
+options=(!lto !debug)
+
+_root=$(realpath "$startdir/../..")
+
+pkgver() {
+  sed -n 's/^version = "\(.*\)"/\1/p' "$_root/core/Cargo.toml"
+}
+
+prepare() {
+  cd "$_root/app"
+  [[ -d node_modules ]] || npm ci
+}
+
+build() {
+  cd "$_root/app"
+  # Not in the tree's own `target`: makepkg's flags would build everything there again.
+  export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$srcdir/target}
+  npx --no-install tauri build --no-bundle -- --locked
+}
+
+package() {
+  install -Dm755 "${CARGO_TARGET_DIR:-$srcdir/target}/release/telar-app" -t "$pkgdir/usr/bin"
+  install -Dm755 "$_root/packaging/linux/telar" -t "$pkgdir/usr/bin"
+  install -Dm644 "$_root/packaging/linux/telar.desktop" -t "$pkgdir/usr/share/applications"
+  local icons=$_root/app/src-tauri/icons
+  install -Dm644 "$icons/32x32.png" "$pkgdir/usr/share/icons/hicolor/32x32/apps/telar-app.png"
+  install -Dm644 "$icons/128x128.png" "$pkgdir/usr/share/icons/hicolor/128x128/apps/telar-app.png"
+  install -Dm644 "$icons/128x128@2x.png" "$pkgdir/usr/share/icons/hicolor/256x256/apps/telar-app.png"
+  install -Dm644 "$icons/icon.png" "$pkgdir/usr/share/icons/hicolor/512x512/apps/telar-app.png"
+}

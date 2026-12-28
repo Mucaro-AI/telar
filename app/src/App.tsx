@@ -32,9 +32,11 @@ import {
   X,
 } from "@phosphor-icons/react"
 
-import { actions, draftKey, draftOf, drafts, editDraft, getState, onNote, returnDraft, toThreadMessage, useSession, type Draft, type SubRun, type Harness, type McpStatus, type Mode, type Profile, type Msg, type State, type ToolPart } from "@/lib/session"
-import { Settings } from "@/components/settings"
+import { actions, draftKey, draftOf, drafts, editDraft, getState, onNote, returnDraft, toThreadMessage, useSession, type Draft, type SubRun, type Mode, type Profile, type Msg, type State, type ToolPart } from "@/lib/session"
+import { Settings, type SettingsTab } from "@/components/settings"
 import { Board } from "@/components/board"
+import { Installed } from "@/components/installed"
+import { Improve } from "@/components/improve"
 import { Memory } from "@/components/memory"
 import { Usage } from "@/components/usage"
 import { Changes } from "@/components/changes"
@@ -43,11 +45,10 @@ import { ModelPicker, type PickerModel } from "@/components/ui/model-picker"
 import { AppSidebar, type SessionRow } from "@/components/app-sidebar"
 import { Palette } from "@/components/palette"
 import { Shortcuts } from "@/components/shortcuts"
-import { ClaudePlugins } from "@/components/claude-plugins"
-import { McpServers } from "@/components/mcp-servers"
-import { Trust } from "@/components/trust"
 import { Confirm, type Question as Ask } from "@/components/confirm"
 import { FileList, Rewind, type Rewound, type Target } from "@/components/rewind"
+import { Timeline } from "@/components/timeline"
+import type { Step } from "@/lib/timeline"
 import { shell } from "@/lib/shell"
 import { KEYS, pressed } from "@/lib/shortcuts"
 import { THEMES, applyTheme, beamColour, isDark, themeById } from "@/lib/themes"
@@ -106,14 +107,17 @@ const k = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(1)}k` : `${n}`)
 export default function App() {
   const s = useSession()
   const [palette, setPalette] = React.useState(false)
-  const [settings, setSettings] = React.useState(false)
+  /** Covers the thread, which stays as it is underneath. */
+  const [page, setPage] = React.useState<"board" | "installed" | "memory" | "improve" | "settings" | null>(null)
+  const [settingsTab, setSettingsTab] = React.useState<SettingsTab>("general")
+  const settings = (tab: SettingsTab = settingsTab) => (setSettingsTab(tab), setPage("settings"))
   const [inspector, setInspector] = React.useState(false)
-  const [installed, setInstalled] = React.useState(false)
-  const [board, setBoard] = React.useState(false)
-  const [memory, setMemory] = React.useState(false)
   const [usage, setUsage] = React.useState(false)
   const [changes, setChanges] = React.useState(false)
   const [shortcuts, setShortcuts] = React.useState(false)
+  /** The first message of the session the timeline was opened for: it isn't for the next one. A
+   *  session's own id changes when it goes on. */
+  const [timeline, setTimeline] = React.useState<string | null>(null)
   const [ask, setAsk] = React.useState<Ask | null>(null)
   const [rewind, setRewind] = React.useState<Target | null>(null)
   const [toast, setToast] = React.useState<{ text: string; undo?: () => void } | null>(null)
@@ -134,7 +138,7 @@ export default function App() {
   const undoToast = () => (setToast(null), toast?.undo?.())
   // Clicked rather than opened by its prop, so the picker puts the focus in its search field.
   const openModels = () =>
-    s.models.length ? setTimeout(() => pickerRef.current?.querySelector<HTMLElement>("[aria-haspopup=listbox]")?.click(), 50) : setSettings(true)
+    s.models.length ? (setPage(null), setTimeout(() => pickerRef.current?.querySelector<HTMLElement>("[aria-haspopup=listbox]")?.click(), 50)) : settings("providers")
   // Full access runs every command without asking, so it takes a second answer.
   const setMode = (mode: Mode) =>
     mode !== "full" || s.mode === "full"
@@ -170,7 +174,7 @@ export default function App() {
   // The window asks before it closes on working agents (src-tauri/src/sessions.rs).
   const onClose = React.useEffectEvent((busy: number) => {
     invoke("close_seen")
-    for (const close of [setPalette, setSettings, setInspector, setInstalled, setBoard, setMemory, setUsage, setChanges, setShortcuts]) close(false)
+    for (const close of [setPalette, setInspector, setUsage, setChanges, setShortcuts]) close(false)
     setRewind(null)
     setAsk({
       title: t(busy === 1 ? "An agent is still working" : "{n} agents are still working", { n: busy }),
@@ -306,11 +310,15 @@ export default function App() {
   const asked = s.messages.find((m) => m.role === "user")
   const firstAsk = asked?.parts.map((p) => (p.type === "text" ? p.text : "")).join("")
   // After the frame: a dialog that closes with this gives the focus back first.
-  const newSession = () => (measure(), actions.reset(), void requestAnimationFrame(focusComposer))
-  const openSession = (id: string) => void (id !== s.id && actions.open(id))
+  const newSession = () => (setPage(null), measure(), actions.reset(), void requestAnimationFrame(focusComposer))
+  const openSession = (id: string) => (setPage(null), void (id !== s.id && actions.open(id)))
+  const closePage = () => (setPage(null), void requestAnimationFrame(focusComposer))
+  /** After what is already written there, which must not be lost. */
+  const draft = (text: string) => (editDraft(draftKey(getState()), (d) => ({ ...d, text: d.text.trim() ? `${d.text.trimEnd()}\n\n${text}` : text })), closePage())
   const listed = s.sessions.find((r) => r.id === (s.id ?? s.viewing))
   const title = listed?.title || firstAsk || t("New session")
   const project = base(s.cwd)
+  const under = { behind: { title, waiting: pending != null }, onClose: closePage }
   const [commands, setCommands] = React.useState<{ name: string; description: string }[]>([])
   React.useEffect(() => {
     if (s.cwd) actions.harness(s.cwd).then(
@@ -322,7 +330,14 @@ export default function App() {
       () => setCommands([]),
     )
   }, [s.cwd])
-  const activeId = draftKey(s)
+  const activeId = draftKey(s), first = s.messages[0]?.id ?? ""
+  const closeTimeline = React.useCallback(() => (setTimeline(null), focusComposer()), [])
+  const openTimeline = () => {
+    setPage(null)
+    setTimeline(first)
+    // After the frame, as above: the palette gives the focus back first.
+    requestAnimationFrame(() => document.querySelector<HTMLElement>("[data-timeline] input")?.focus())
+  }
   // Background sessions keep their live state in the list.
   const bgState = (id: string): SessionRow["state"] => {
     const b = s.bg[id]
@@ -337,12 +352,14 @@ export default function App() {
   // Palette pages are shown translated, so they are matched translated too.
   const pick = (page: string) => {
     if (page === t("New session")) return newSession()
-    if (page === t("Settings")) return setSettings(true)
+    if (page === t("Settings")) return settings()
     if (page === t("Inspect this session")) return setInspector(true)
-    if (page === t("Installed")) return setInstalled(true)
-    if (page === t("Board")) return setBoard(true)
-    if (page === t("Memory")) return setMemory(true)
-    if (page === t("Changes")) return setChanges(true)
+    if (page === t("Skills & hooks")) return setPage("installed")
+    if (page === t("Board")) return setPage("board")
+    if (page === t("Memory")) return setPage("memory")
+    if (page === t("Improve")) return setPage("improve")
+    if (page === t("Changes")) return (setPage(null), setChanges(true))
+    if (page === t("Timeline")) return openTimeline()
     if (page === t("Usage")) return setUsage(true)
     if (page === t("Stop the agent")) return actions.stop()
     if (page === t("Compact context")) return void actions.send("/compact")
@@ -367,7 +384,7 @@ export default function App() {
       (e) => flash(String(e)),
     )
 
-  const covered = palette || settings || inspector || installed || board || memory || usage || changes || shortcuts || ask != null || rewind != null
+  const covered = palette || inspector || usage || changes || shortcuts || ask != null || rewind != null
   const onKey = React.useEffectEvent((e: KeyboardEvent) => {
     const hit = (Object.keys(KEYS) as (keyof typeof KEYS)[]).find((k) => pressed(e, KEYS[k]))
     // Under a dialog only the palette's own key works, to close it.
@@ -376,8 +393,12 @@ export default function App() {
     e.preventDefault()
     if (hit === "undo") undoToast()
     if (hit === "palette") setPalette(!palette)
-    if (hit === "settings") setSettings(true)
-    if (hit === "changes") setChanges(true)
+    if (hit === "settings") settings()
+    if (hit === "changes") {
+      setPage(null) // it opens from the header, which a page covers
+      setChanges(true)
+    }
+    if (hit === "timeline" && !empty) (timeline === first && !page ? closeTimeline : openTimeline)()
     if (hit === "shortcuts") setShortcuts(true)
     if (hit === "new") newSession()
     if (hit === "stop") actions.stop()
@@ -433,15 +454,14 @@ export default function App() {
       <SidebarProvider className="h-svh overflow-clip bg-sidebar text-foreground">
         <AppSidebar
           sessions={sessions}
-          activeId={activeId}
+          activeId={page ? "" : activeId}
+          page={page}
           onNew={newSession}
           onSelect={openSession}
           connected={s.connected}
           localModels={s.models.filter((m) => m.spec.startsWith("ollama/")).length}
-          onSettings={() => setSettings(true)}
-          onInstalled={() => setInstalled(true)}
-          onBoard={() => setBoard(true)}
-          onMemory={() => setMemory(true)}
+          onSettings={settings}
+          onPage={setPage}
           onModels={openModels}
           onShortcuts={() => setShortcuts(true)}
           cwd={s.cwd}
@@ -455,7 +475,7 @@ export default function App() {
         <SidebarInset ref={root} className="flex h-svh min-w-0 flex-col overflow-clip bg-background md:my-2 md:me-2 md:h-[calc(100svh-1rem)] md:rounded-2xl">
         {/* The chips drop their words as the header narrows, so the title keeps its room. */}
         {/* Above the thread: the entrance leaves a transform on both, so the menus in here can't rise over it by themselves. */}
-        <header data-intro className="@container/header relative z-10 shrink-0">
+        <header data-intro inert={page != null} className="@container/header relative z-10 shrink-0">
          <div className="flex h-14 items-center gap-2 px-4">
           <SidebarTrigger aria-label={t("Fold or open the sidebar")} className="-ms-1.5 text-muted-foreground md:hidden" />
           <div className="flex min-w-0 flex-1 items-center gap-2 text-sm">
@@ -488,7 +508,7 @@ export default function App() {
         </header>
 
         {/* One tree for both states: the dock (and the composer in it) never remounts, so it can glide. */}
-        <ThreadPrimitive.Root className={empty ? "flex min-h-0 flex-1 flex-col justify-center pb-[12vh]" : "flex min-h-0 flex-1 flex-col"}>
+        <ThreadPrimitive.Root inert={page != null} className={empty ? "flex min-h-0 flex-1 flex-col justify-center pb-[12vh]" : "flex min-h-0 flex-1 flex-col"}>
           {empty ? (
             <div className="mx-auto w-full max-w-[44rem] px-4 pb-7">
               <h1 className="flex flex-col gap-1 text-[2.5rem] font-medium leading-[1.15] tracking-tight">
@@ -498,7 +518,7 @@ export default function App() {
                 </span>
                 <span data-hero className="text-muted-foreground/60">{t("What should we weave in {project}?", { project: project || t("your project") })}</span>
               </h1>
-              {s.ready && s.models.length === 0 && <Onboarding s={s} onSettings={() => setSettings(true)} />}
+              {s.ready && s.models.length === 0 && <Onboarding s={s} onSettings={() => settings("providers")} />}
             </div>
           ) : (
             <Thread at={activeId} messages={s.messages} running={s.running} retry={s.retry} review={s.review} load={s.load} onEdit={edit} onRewind={s.running ? undefined : askRewind} onAgain={again} onReload={() => s.viewing && actions.open(s.viewing)} />
@@ -519,6 +539,7 @@ export default function App() {
                       ? t("No complete reply yet. Trying again…")
                       : s.id && !s.running && !s.error && (s.messages.at(-1)?.stopped ? t("Stopped") : t("Response complete"))}
             </p>
+            {timeline === first && !empty && <Guard inline><Timeline describe={stepText} onRewind={s.running ? undefined : askRewind} onClose={closeTimeline} /></Guard>}
             {s.error && (
               <p role="alert" className="flex items-start gap-2 rounded-xl bg-surface-raised px-3.5 py-2.5 text-sm">
                 <WarningCircle className="mt-0.5 size-4 shrink-0 text-negative" />
@@ -550,24 +571,25 @@ export default function App() {
           </div>
         </ThreadPrimitive.Root>
 
+        {page === "board" && <Board {...under} onNew={newSession} flash={flash} />}
+        {page === "installed" && <Installed {...under} cwd={s.cwd} live={s.id ? s.mcp : null} onDraft={draft} />}
+        {page === "memory" && <Memory {...under} onDraft={draft} flash={flash} />}
+        {page === "improve" && <Improve {...under} flash={flash} />}
+        {page === "settings" && <Settings {...under} s={s} tab={settingsTab} onTab={setSettingsTab} theme={theme} onTheme={setTheme} flash={flash} />}
         </SidebarInset>
 
         <Palette
           open={palette}
           onOpenChange={setPalette}
-          pages={[...(s.running || pending ? [t("Stop the agent")] : []), ...(s.id && !s.running ? [t("Compact context")] : []), ...PAGES]}
+          pages={[...(s.running || pending ? [t("Stop the agent")] : []), ...(s.id && !s.running ? [t("Compact context")] : []), ...(empty ? [] : [t("Timeline")]), ...PAGES]}
           pinned={[t("New session"), ...(s.running || pending ? [t("Stop the agent")] : []), ...(s.id && !s.running ? [t("Compact context")] : []), t("Switch model"), t("Board"), t("Memory"), t("Settings")]}
           recent={s.sessions.filter((r) => r.id !== activeId).sort((a, b) => (b.updated ?? 0) - (a.updated ?? 0)).slice(0, 6)}
           onPick={pick}
           onSession={(id) => (measure(), openSession(id))}
           onAsk={submit}
         />
-        <Settings open={settings} onOpenChange={setSettings} s={s} flash={flash} />
         <Inspector open={inspector} onOpenChange={setInspector} />
-        <Board open={board} onOpenChange={setBoard} flash={flash} />
-        <Memory open={memory} onOpenChange={setMemory} flash={flash} />
         <Usage open={usage} onOpenChange={setUsage} />
-        <Installed open={installed} onOpenChange={setInstalled} cwd={s.cwd} live={s.id ? s.mcp : null} />
         <Shortcuts open={shortcuts} onOpenChange={setShortcuts} />
         <Confirm ask={ask} onClose={() => setAsk(null)} />
         <Rewind target={rewind} onClose={() => setRewind(null)} onDone={rewound} />
@@ -735,44 +757,6 @@ function ContextChip({ s }: { s: State }) {
 
 /** Raw view for when something looks wrong: every logged event, and the exact provider
  *  body of the latest turn (both already redacted by the core). */
-/** Customize → Installed: what the harness tree and MCP config give this project. */
-function Installed({ open, onOpenChange, cwd, live }: { open: boolean; onOpenChange: (o: boolean) => void; cwd: string; live: McpStatus[] | null }) {
-  const [h, setH] = React.useState<Harness | null>(null)
-  const [problem, setProblem] = React.useState<string | null>(null)
-  const [tick, setTick] = React.useState(0)
-  React.useEffect(() => {
-    if (open && cwd) actions.harness(cwd).then((x) => (setH(x), setProblem(null)), (e) => setProblem(String(e)))
-  }, [open, cwd, tick])
-  const skills = h?.commands.filter((c) => c.skill) ?? []
-  const commands = h?.commands.filter((c) => !c.skill) ?? []
-  const section = (title: string, rows: { name: string; detail: string; bad?: boolean }[], empty: string) => (
-    <section className="flex flex-col gap-1">
-      <h3 className="px-1 text-xs font-medium text-muted-foreground">{title}</h3>
-      {rows.length ? rows.map((r, i) => (
-        <div key={title + i} className="flex items-baseline gap-3 rounded-xl bg-surface/60 px-3 py-2 text-sm">
-          <span className="shrink-0 font-mono text-[0.8125rem]">{r.name}</span>
-          <span className={`min-w-0 truncate text-xs ${r.bad ? "text-negative" : "text-muted-foreground"}`} title={r.detail}>{r.detail}</span>
-        </div>
-      )) : <p className="px-1 text-xs text-muted-foreground">{empty}</p>}
-    </section>
-  )
-  return (
-    <Sheet open={open} onOpenChange={onOpenChange} side="right" title={t("Installed")} description={t("Skills, commands, subagents, hooks and MCP servers for {project}", { project: base(cwd) || t("your project") })} labels={ui.modal} className="w-[min(40rem,calc(100vw-1rem))]">
-      <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-auto px-4 pb-4">
-        {problem && <p className="text-sm text-negative">{problem}</p>}
-        {h && <Trust key={cwd} cwd={cwd} trusted={h.trusted} onChanged={() => (setTick((n) => n + 1), void actions.loadDefaults())} />}
-        {h && section(t("Plugins"), h.plugins.filter((p) => !p.claude).map((p) => ({ name: p.version ? `${p.name} ${p.version}` : p.name, detail: p.description || p.source })), t("None. Add one with telar plugin add <git-url>."))}
-        {h && <ClaudePlugins plugins={h.plugins} onChanged={() => setTick((n) => n + 1)} />}
-        {h && <McpServers key={cwd} servers={h.mcp} live={live} cwd={cwd} onChanged={() => setTick((n) => n + 1)} />}
-        {h && section(t("Subagents"), h.agents.map((a) => ({ name: a.name, detail: a.description })), t("Only general-purpose and explore. Add your own in .claude/agents."))}
-        {h && section(t("Commands"), commands.map((c) => ({ name: `/${c.name}`, detail: c.description })), t("None. Add them in .claude/commands."))}
-        {h && section(t("Skills"), skills.map((c) => ({ name: c.name, detail: c.description })), t("None. Add them in .claude/skills."))}
-        {h && section(t("Hooks"), h.hooks.map((x) => ({ name: `${x.event}${x.matcher ? ` ${x.matcher}` : ""}`, detail: x.command })), t("None."))}
-      </div>
-    </Sheet>
-  )
-}
-
 function Inspector({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
   const [data, setData] = React.useState<Awaited<ReturnType<typeof actions.inspect>>>(null)
   const [tab, setTab] = React.useState<"events" | "request">("events")
@@ -812,7 +796,7 @@ const PROFILES: Record<Profile, { label: string; hint: string }> = {
 const modePage = (m: Mode) => t("Mode: {mode}", { mode: MODES[m].label })
 const profilePage = (p: Profile) => t("Profile: {profile}", { profile: PROFILES[p].label })
 const themePage = (name: string) => t("Theme: {name}", { name })
-const PAGES = [t("New session"), t("Switch model"), t("Settings"), t("Keyboard shortcuts"), t("Board"), t("Changes"), t("Memory"), t("Usage"), t("Installed"), t("Export this session"), t("Inspect this session"), t("Choose project folder"), ...(Object.keys(MODES) as Mode[]).map(modePage), ...(Object.keys(PROFILES) as Profile[]).map(profilePage), ...THEMES.map((x) => themePage(x.name))]
+const PAGES = [t("New session"), t("Switch model"), t("Settings"), t("Keyboard shortcuts"), t("Board"), t("Changes"), t("Memory"), t("Improve"), t("Usage"), t("Skills & hooks"), t("Export this session"), t("Inspect this session"), t("Choose project folder"), ...(Object.keys(MODES) as Mode[]).map(modePage), ...(Object.keys(PROFILES) as Profile[]).map(profilePage), ...THEMES.map((x) => themePage(x.name))]
 
 /** Permission mode, which a running session switches at its next tool call, and the
  * harness profile, which applies to the next session. */
@@ -935,7 +919,8 @@ const Thread = React.memo(function Thread({ at, messages, running, retry, review
         <ThreadPrimitive.Messages>
           {({ message }) => {
             const m = messages.find((x) => x.id === message.id)
-            return m ? <Guard inline><Turn m={m} retry={m === last ? retry : null} review={m === last ? review : null} onEdit={onEdit} onRewind={m.role === "user" ? onRewind : undefined} onAgain={m === last && !running ? onAgain : undefined} /></Guard> : null
+            // The timeline finds a message by `data-msg`, and a step in it by `data-part`.
+            return m ? <div data-msg={m.id} className="flex flex-col"><Guard inline><Turn m={m} retry={m === last ? retry : null} review={m === last ? review : null} onEdit={onEdit} onRewind={m.role === "user" ? onRewind : undefined} onAgain={m === last && !running ? onAgain : undefined} /></Guard></div> : null
           }}
         </ThreadPrimitive.Messages>
       </div>
@@ -1022,19 +1007,23 @@ const Turn = React.memo(function Turn({ m, retry, review, onEdit, onRewind, onAg
         return (
           <div key={b.i} className="flex flex-col gap-2">
             {runs.map((r, n) =>
-              r[0].toolName === "__compact" ? (
-                <CompactLine key={r[0].toolCallId} part={r[0]} />
-              ) : r[0].toolName === "__thinking" ? (
+              r[0].toolName === "__thinking" ? (
                 <ThinkingLine key={r[0].toolCallId} text={String(r[0].args.text)} live={live && n === runs.length - 1} />
-              ) : r[0].toolName === "edit" ? (
-                <EditLine key={r[0].toolCallId} part={r[0]} turn={m.parts} />
-              ) : r[0].toolName === "submit_plan" ? (
-                <PlanCard key={r[0].toolCallId} part={r[0]} review={review} />
               ) : (
-                <React.Fragment key={r[0].toolCallId}>
-                  <WorkLine tools={r} live={live && n === runs.length - 1} />
-                  {r.map(subEdits).map((p) => p && <EditLine key={p.toolCallId} part={p} turn={m.parts} />)}
-                </React.Fragment>
+                <div key={r[0].toolCallId} data-part={b.i + b.tools.indexOf(r[0])} className="flex flex-col gap-2">
+                  {r[0].toolName === "__compact" ? (
+                    <CompactLine part={r[0]} />
+                  ) : r[0].toolName === "edit" ? (
+                    <EditLine part={r[0]} turn={m.parts} />
+                  ) : r[0].toolName === "submit_plan" ? (
+                    <PlanCard part={r[0]} review={review} />
+                  ) : (
+                    <>
+                      <WorkLine tools={r} live={live && n === runs.length - 1} />
+                      {r.map(subEdits).map((p) => p && <EditLine key={p.toolCallId} part={p} turn={m.parts} />)}
+                    </>
+                  )}
+                </div>
               ),
             )}
           </div>
@@ -1123,7 +1112,15 @@ function describeTask(tool: ToolPart) {
 /** `mcp__browser__take_shot` is called "browser: take_shot". */
 const plainName = (tool: string) => tool.replace(/^mcp__(.+?)__/, "$1: ")
 
-function describeCall(name: string, a: Record<string, unknown>) {
+function describeCall(name: string, a: Record<string, unknown>, over = false) {
+  if (over) {
+    if (name === "read") return t("Read {path}", { path: String(a.path) })
+    if (name === "bash") return t("Ran {command}", { command: String(a.command) })
+    if (name === "glob" || name === "grep") return t("Searched {pattern}", { pattern: String(a.pattern) })
+    if (name === "web_fetch") return t("Fetched {url}", { url: String(a.url) })
+    if (name === "web_search") return t("Searched the web for {query}", { query: String(a.query) })
+    if (name === "todo") return t("Updated the plan")
+  }
   if (name === "read") return t("Reading {path}", { path: String(a.path) })
   if (name === "bash") return t("Running {command}", { command: String(a.command) })
   if (name === "glob" || name === "grep") return t("Searching {pattern}", { pattern: String(a.pattern) })
@@ -1131,6 +1128,22 @@ function describeCall(name: string, a: Record<string, unknown>) {
   if (name === "web_search") return t("Searching the web for {query}", { query: String(a.query) })
   if (name === "todo") return t("Updating the plan")
   return plainName(name)
+}
+
+/** What a step of the timeline was, and how it went. */
+function stepText({ kind, call, text }: Step): string {
+  if (kind === "turn") return text?.trim() || t("Images in this message")
+  if (!call) return t("The run failed: {error}", { error: text ?? "" })
+  const a = call.args as Record<string, unknown>
+  if (call.toolName === "__compact") return compactText(a)
+  if (call.toolName === "submit_plan") {
+    const plan = (a.__plan as { decision?: string } | undefined)?.decision
+    return plan === "allow" ? t("Plan approved") : plan === "deny" ? t("Plan sent back with a comment") : t("Plan to approve")
+  }
+  const over = status(call) === "success" || status(call) === "error"
+  const what = call.toolName === "edit" ? t(over ? "Edited {files}" : "Editing {files}", { files: filesOf(call).map((f) => base(f.path)).join(", ") }) : call.toolName === "ask_user" ? t("Asked you: {question}", { question: String(a.question) }) : over && call.toolName !== "task" ? describeCall(call.toolName, a, true) : describe(call)
+  const end = a.__asked === "deny" ? t("Denied") : a.__reverted ? t("Reverted") : a.__status === "error" ? t("Failed") : a.__status === "stopped" ? t("Stopped") : a.__asked ? t("Allowed") : ""
+  return end ? `${what} · ${end}` : what
 }
 
 function summary(tools: ToolPart[]) {
@@ -1346,24 +1359,24 @@ function NoteLine({ text }: { text: string }) {
   )
 }
 
-function CompactLine({ part }: { part: ToolPart }) {
-  const a = part.args as { kind: string; before: number; after: number; summary?: string; from?: string; to?: string; text?: string }
-  const k = (n: number) => `${Math.round(Number(n) / 100) / 10}k`
+type Compacted = { kind?: string; before?: number; after?: number; summary?: string; from?: string; to?: string; text?: string }
+function compactText(a: Compacted) {
+  const k = (n?: number) => `${Math.round(Number(n) / 100) / 10}k`
   const vars = { before: k(a.before), after: k(a.after) }
+  if (a.kind === "notice") return String(a.text)
+  if (a.kind === "fallback") return t(a.summary ? "{from} failed; switched to {to}" : "Switched from {from} to {to}", { from: String(a.from), to: String(a.to) })
+  if (a.kind === "summary") return t("Context summarized · {before} → {after} tokens", vars)
+  if (a.kind === "failed") return t("Couldn't summarize the context; going on with all of it")
+  if (a.kind === "no-undo") return t("Changes can't be undone: the checkpoint failed")
+  return t("Old tool results trimmed · {before} → {after} tokens", vars)
+}
+
+function CompactLine({ part }: { part: ToolPart }) {
+  const a = part.args as Compacted
   const row = (
     <span className="flex items-center gap-2 text-xs text-muted-foreground">
       {a.kind === "notice" ? <WarningCircle className="size-3.5 shrink-0" /> : a.kind === "fallback" ? <Swap className="size-3.5" /> : <ArrowsInLineVertical className="size-3.5" />}
-      {a.kind === "notice"
-        ? a.text
-        : a.kind === "fallback"
-        ? t(a.summary ? "{from} failed; switched to {to}" : "Switched from {from} to {to}", { from: String(a.from), to: String(a.to) })
-        : a.kind === "summary"
-        ? t("Context summarized · {before} → {after} tokens", vars)
-        : a.kind === "failed"
-          ? t("Couldn't summarize the context; going on with all of it")
-          : a.kind === "no-undo"
-          ? t("Changes can't be undone: the checkpoint failed")
-          : t("Old tool results trimmed · {before} → {after} tokens", vars)}
+      {compactText(a)}
     </span>
   )
   if (!a.summary) return row

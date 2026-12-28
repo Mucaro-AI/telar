@@ -137,7 +137,8 @@ pub fn next_run(at: &str) -> Result<String> {
 }
 
 impl Schedule {
-    /// The `.service` and `.timer` files.
+    /// The `.service` and `.timer` files. `exe` can be the app, as in the packages: with
+    /// TELAR_CLI it runs the recipe, without it opens a window. The plain command ignores it.
     pub fn units(&self, exe: &Path) -> (String, String) {
         let meta = serde_json::to_string(self).unwrap();
         let mut args = vec![exe.display().to_string(), "run".into(), "--recipe".into(), self.recipe.clone(), "--cwd".into(), self.cwd.display().to_string(), "--max-cost".into(), self.max_cost.to_string()];
@@ -147,8 +148,10 @@ impl Schedule {
         for p in &self.params {
             args.extend(["--param".into(), p.clone()]);
         }
+        // systemd takes no quotes around this one, and doesn't start a unit that has them.
+        let cwd = self.cwd.display().to_string();
         let exec = args.iter().map(|a| q(a)).collect::<Vec<_>>().join(" ");
-        let service = format!("[Unit]\nDescription=Telar scheduled run {} (recipe {})\n# telar-schedule: {meta}\n\n[Service]\nType=oneshot\nWorkingDirectory={}\nExecStart={exec}\n", self.name, self.recipe, q(&self.cwd.display().to_string()));
+        let service = format!("[Unit]\nDescription=Telar scheduled run {} (recipe {})\n# telar-schedule: {meta}\n\n[Service]\nType=oneshot\nWorkingDirectory={}\nEnvironment=TELAR_CLI=1\nExecStart={exec}\n", self.name, self.recipe, cwd.replace('%', "%%"));
         let timer = format!("[Unit]\nDescription=Telar schedule {}\n\n[Timer]\nOnCalendar={}\nPersistent=true\n\n[Install]\nWantedBy=timers.target\n", self.name, self.at);
         (service, timer)
     }
@@ -246,6 +249,8 @@ mod tests {
         let s = Schedule { name: "n".into(), at: "daily".into(), recipe: "r".into(), cwd: "/p q".into(), params: vec!["area=50% of $HOME".into()], model: None, max_cost: 0.25, next: None };
         let (service, timer) = s.units(Path::new("/bin/telar"));
         assert!(service.contains(r#"ExecStart="/bin/telar" "run" "--recipe" "r" "--cwd" "/p q" "--max-cost" "0.25" "--param" "area=50%% of $$HOME""#), "{service}");
+        assert!(service.contains("\nWorkingDirectory=/p q\n"), "{service}");
+        assert!(service.contains("\nEnvironment=TELAR_CLI=1\n"), "{service}");
         assert!(timer.contains("OnCalendar=daily\nPersistent=true"));
         let meta = service.lines().find_map(|l| l.strip_prefix("# telar-schedule: ")).unwrap();
         assert_eq!(serde_json::from_str::<Schedule>(meta).unwrap().params, s.params);

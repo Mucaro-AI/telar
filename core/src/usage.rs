@@ -108,10 +108,9 @@ fn report_until(data: &Path, days: u32, now: Timestamp, tz: &TimeZone) -> Result
     Ok(r)
 }
 
-/// The day a session started: its id begins with the time in hexadecimal milliseconds.
+/// The day a session started.
 fn day_of(id: &str, tz: &TimeZone) -> Option<Date> {
-    let ms = i64::from_str_radix(id.get(..id.len().checked_sub(4)?)?, 16).ok()?;
-    Some(tz.to_datetime(Timestamp::from_millisecond(ms).ok()?).date())
+    Some(tz.to_datetime(Timestamp::from_millisecond(crate::session::made(id)?).ok()?).date())
 }
 
 /// One session's project and use by model; None if it used nothing. Most of a log is

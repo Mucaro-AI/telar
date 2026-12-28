@@ -1,7 +1,7 @@
 //! The `telar` binary end to end, driven by a scripted model file (`script/<path>`).
 
 use serde_json::json;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn telar(home: &Path) -> Command {
@@ -290,7 +290,225 @@ fn eval_grades_resumes_and_reports() {
 
     let again = eval();
     assert_eq!(String::from_utf8_lossy(&again.stdout), report, "a re-run resumes instead of repeating");
-    assert_eq!(std::fs::read_to_string(t.path().join("out/results.jsonl")).unwrap().lines().count(), 4);
+    let lines = || std::fs::read_to_string(t.path().join("out/results.jsonl")).unwrap().lines().count();
+    assert_eq!(lines(), 4);
+
+    // A tree to try out is used, and what ran without it, or before it changed,
+    // doesn't stand in for it.
+    let tree = t.path().join("mine");
+    std::fs::create_dir(&tree).unwrap();
+    let with = |more: &[&str]| telar(t.path()).args(["eval", "--runs", "2", "-m", &model, "--tree"]).arg(&tree).args(["--out"]).arg(t.path().join("out")).arg(t.path().join("tasks")).args(more).output().unwrap();
+    for (mark, n) in [("first", 8), ("second", 12)] {
+        let seen = t.path().join(mark);
+        std::fs::write(tree.join("hooks.json"), json!({"hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": format!("echo x >> {}", seen.display())}]}]}}).to_string()).unwrap();
+        with(&[]);
+        assert_eq!((lines(), std::fs::read_to_string(&seen).unwrap().lines().count()), (n, 4), "{mark}");
+    }
+    // Compared with the results of a run without it.
+    let old = t.path().join("old");
+    std::fs::create_dir(&old).unwrap();
+    std::fs::write(old.join("results.jsonl"), std::fs::read_to_string(t.path().join("out/results.jsonl")).unwrap().lines().take(4).collect::<Vec<_>>().join("\n")).unwrap();
+    let out = with(&["--against", old.to_str().unwrap()]);
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(text.contains("2 tasks in both") && text.contains("2/4") && text.contains("+0 points"), "{text}");
+    assert_eq!(lines(), 12, "nothing ran again");
+    let out = with(&["--against", "/nonexistent"]);
+    assert!(String::from_utf8_lossy(&out.stderr).contains("no results in /nonexistent"));
+}
+
+/// The whole search with a scripted agent, which gets the greeting right only with the first
+/// candidate, and a scripted editor, whose first answer can't be used.
+#[test]
+fn evolve_finds_decides_applies_and_takes_out() {
+    if telar::workspace::sandbox_ready().is_err() {
+        return; // it refuses to run without
+    }
+    let t = tempfile::tempdir().unwrap();
+    for n in ["a", "b", "c", "d"] {
+        let d = t.path().join("tasks").join(n);
+        std::fs::create_dir_all(d.join("repo")).unwrap();
+        std::fs::write(d.join("repo/greet.txt"), "hello\n").unwrap();
+        std::fs::write(d.join("task.toml"), format!("prompt = \"say hola, {n}\"\ncheck = \"echo the answer is hola; grep -q hola greet.txt\"\n")).unwrap();
+    }
+    let write = |name: &str, turns: serde_json::Value| {
+        std::fs::write(t.path().join(name), turns.to_string()).unwrap();
+        format!("script/{}", t.path().join(name).display())
+    };
+    let agent = write("agent.json", json!([
+        [{"tool_call": {"id": "1", "name": "bash", "args_json": json!({"command": "case \"$TELAR_TREE\" in */1) echo hola > greet.txt;; esac"}).to_string()}}],
+        [{"text_delta": "Done."}, {"usage": {"input": 100, "cached": 50, "output": 10, "cost": 0.001}}]
+    ]));
+    let editor = write("editor.json", json!([
+        [{"text_delta": "<file path=\"hooks.json\">{}</file>"}, {"usage": {"input": 9, "cached": 0, "output": 1, "cost": 0.01}}],
+        [{"text_delta": "<why>It didn't check the file.</why><file path=\"guardrails.md\">Look at the file you wrote.</file>"}, {"usage": {"input": 9, "cached": 0, "output": 1, "cost": 0.01}}]
+    ]));
+    let evolve = |args: &[&str]| {
+        let out = telar(t.path()).arg("evolve").args(args).current_dir(t.path()).output().unwrap();
+        (out.status.code(), format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr)))
+    };
+    let run = |more: &[&str]| evolve(&[&["run", "tasks", "-m", &agent, "--editor", &editor, "--rounds", "1", "--workers", "4"], more].concat());
+    let dir = || std::fs::read_dir(t.path().join("data/evolve/runs")).unwrap().next().unwrap().unwrap().path();
+    let record = || serde_json::from_str::<serde_json::Value>(&std::fs::read_to_string(dir().join("run.json")).unwrap()).unwrap();
+
+    // A project's hooks don't run: a task is as little trusted as where it came from.
+    let hook = json!({"hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": format!("touch {}", t.path().join("hooked").display())}]}]}});
+    std::fs::create_dir(t.path().join("tasks/a/repo/.claude")).unwrap();
+    std::fs::write(t.path().join("tasks/a/repo/.claude/settings.json"), hook.to_string()).unwrap();
+    // Nor does a check get out, which runs what the agent wrote.
+    let out = t.path().join("home/out");
+    std::fs::create_dir_all(out.parent().unwrap()).unwrap();
+    std::fs::write(t.path().join("tasks/b/task.toml"), format!("prompt = \"-b: say hola\"\ncheck = \"touch {0}; ls {1}/tasks > seen; grep -q hola greet.txt\"\n", out.display(), t.path().display())).unwrap();
+    // The budget holds, and the same command with a higher one goes on.
+    let (code, text) = run(&["--budget", "0.002"]);
+    assert!(code == Some(1) && text.contains("the budget of $0.00 is spent"), "{text}");
+    assert_eq!(evolve(&["apply"]).0, Some(1), "nothing to apply yet");
+    let (code, text) = run(&[]);
+    assert!(code == Some(0) && text.contains("Better on the held-out tasks"), "{text}");
+    let r = record();
+    assert_eq!((&r["best"], &r["trees"][1]["kept"], &r["step"], &r["error"]), (&json!(1), &json!(true), &json!("finished"), &json!(null)), "{r:#}");
+    assert_eq!((&r["verdicts"][0]["versus"]["before"], &r["verdicts"][0]["versus"]["after"]), (&json!([0, 6]), &json!([6, 6])));
+    let lines = |f: &str| std::fs::read_to_string(dir().join(f)).unwrap().lines().count();
+    assert_eq!((lines("search/results.jsonl"), lines("held/results.jsonl")), (8, 12));
+    assert!((r["spent"].as_f64().unwrap() - 0.04).abs() < 1e-9, "20 attempts and two answers of the editor: {}", r["spent"]);
+    run(&[]);
+    assert_eq!((lines("search/results.jsonl"), lines("held/results.jsonl")), (8, 12), "all of it was there already");
+
+    assert!(!t.path().join("hooked").exists() && !out.exists(), "nothing got out");
+    // Other programs' agents, and too few attempts to show anything, are refused before they cost.
+    assert!(evolve(&["run", "tasks", "-m", "acp/claude"]).1.contains("outside Telar's sandbox"));
+    assert!(run(&["--finals", "1"]).1.contains("can't show a difference"));
+    // A task that changed makes it another search.
+    let toml = t.path().join("tasks/c/task.toml");
+    let was = std::fs::read_to_string(&toml).unwrap();
+    std::fs::write(&toml, was.replace("say hola", "say hola now")).unwrap();
+    let id = r["id"].as_str().unwrap();
+    assert!(run(&["--go-on", id]).1.contains("can't go on"));
+    std::fs::write(&toml, was).unwrap();
+    assert_eq!(run(&["--go-on", id]).0, Some(0));
+    // What more rounds may cost comes on top. After one decision, six attempts still can show something.
+    let (_, text) = run(&["--more", "--budget", "0.001"]);
+    let r = record();
+    assert!((r["budget"].as_f64().unwrap() - 0.041).abs() < 1e-9 && r["rounds"] == 2, "{text}\n{r:#}");
+    assert_eq!(r["best"], 1, "the change that was shown to be better stays");
+
+    // Read, use, take out.
+    let (_, text) = evolve(&["show"]);
+    assert!(text.contains("── guardrails.md (new)") && text.contains("Look at the file you wrote."), "{text}");
+    let (code, text) = evolve(&["apply"]);
+    assert_eq!(code, Some(0), "{text}");
+    assert!(evolve(&["apply", "--force"]).0 == Some(0) && !t.path().join("config/telar/evolved.before").exists(), "once more changes nothing");
+    let proj = t.path().join("proj");
+    std::fs::create_dir(&proj).unwrap();
+    std::fs::write(proj.join("greet.txt"), "hello\n").unwrap();
+    let system = |off: &str| {
+        assert!(telar(t.path()).env("TELAR_OFF", off).args(["run", "-m", &script(t.path()), "--cwd"]).arg(&proj).arg("x").output().is_ok());
+        let _ = std::fs::write(proj.join("greet.txt"), "hello\n");
+        let out = telar(t.path()).args(["doctor"]).env("TELAR_OFF", off).current_dir(&proj).output().unwrap();
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    };
+    assert!(system("").contains("evolved/guardrails.md"), "{}", system(""));
+    assert!(!system("user").contains("evolved"), "evals leave it out");
+    // It never stands in for a skill of the user's own.
+    let config = t.path().join("config/telar");
+    for (dir, meta) in [("skills", "disable-model-invocation: true"), ("evolved/skills", "tools: read")] {
+        std::fs::create_dir_all(config.join(dir).join("deploy")).unwrap();
+        std::fs::write(config.join(dir).join("deploy/SKILL.md"), format!("---\ndescription: x\n{meta}\n---\nx\n")).unwrap();
+    }
+    assert!(system("").contains("deploy (user-invoked only)"), "{}", system(""));
+    std::fs::remove_dir_all(config.join("evolved/skills")).unwrap();
+    // A file from elsewhere stays, and a cut-off `apply` is put right.
+    let own = config.join("evolved/memory.md");
+    std::fs::write(&own, "mine").unwrap();
+    assert!(evolve(&["undo"]).1.contains("memory.md") && own.exists());
+    std::fs::remove_file(&own).unwrap();
+    std::fs::rename(config.join("evolved"), config.join("evolved.before")).unwrap();
+    assert_eq!(evolve(&["apply"]).0, Some(0), "it is in use already");
+    std::fs::write(config.join("evolved/guardrails.md"), "Another one.").unwrap();
+    let (_, text) = evolve(&["apply"]);
+    assert!(text.contains("what is in use changed"), "measured against something else: {text}");
+    assert!(evolve(&["undo"]).1.contains("Taken out") && !system("").contains("evolved"));
+    assert_eq!(evolve(&["undo"]).0, Some(1));
+}
+
+/// An attempt that never began says nothing about the agent, and none outlives the search: it
+/// would go on spending, and write into the folder of the one that takes its place.
+#[test]
+#[cfg(target_os = "linux")]
+fn attempts_end_with_the_eval_and_count_only_once_they_began() {
+    let t = tempfile::tempdir().unwrap();
+    let d = t.path().join("tasks/one");
+    std::fs::create_dir_all(d.join("repo")).unwrap();
+    std::fs::create_dir_all(d.join("hidden")).unwrap();
+    std::fs::write(d.join("hidden/test.txt"), "graded\n").unwrap();
+    std::fs::write(d.join("task.toml"), "prompt = \"go\"\ncheck = \"grep -q graded test.txt\"\n").unwrap();
+    let mine = t.path().join("mine");
+    std::fs::write(&mine, "mine\n").unwrap();
+    let eval = |model: &str, out: &str| {
+        let mut c = telar(t.path());
+        c.args(["eval", "-m", model, "--out"]).arg(t.path().join(out)).arg(t.path().join("tasks"));
+        c
+    };
+    let first = |out: &str| std::fs::read_to_string(t.path().join(out).join("results.jsonl")).ok().and_then(|s| serde_json::from_str::<serde_json::Value>(s.lines().next()?).ok());
+
+    let _ = eval("script/nowhere.json", "none").output().unwrap();
+    if let Some(r) = first("none") {
+        assert!(r["reason"] == "harness_error" && !r["note"].as_str().unwrap().is_empty(), "{r}");
+    }
+
+    // A link the agent left where a hidden file goes isn't followed.
+    let link = t.path().join("link.json");
+    let call = json!({"command": format!("ln -s {} test.txt", mine.display())}).to_string();
+    std::fs::write(&link, json!([[{"tool_call": {"id": "1", "name": "bash", "args_json": call}}], [{"text_delta": "Done."}]]).to_string()).unwrap();
+    let _ = eval(&format!("script/{}", link.display()), "link").output().unwrap();
+    assert_eq!((std::fs::read_to_string(&mine).unwrap().as_str(), &first("link").unwrap()["pass"]), ("mine\n", &json!(true)));
+
+    let slow = t.path().join("slow.json");
+    std::fs::write(&slow, json!([[{"tool_call": {"id": "1", "name": "bash", "args_json": json!({"command": format!("sleep 60; ls {}", t.path().display())}).to_string()}}]]).to_string()).unwrap();
+    // Whatever has this test's folder in its command line, which the command has too.
+    let left = || std::fs::read_dir("/proc").unwrap().flatten().filter_map(|e| std::fs::read(e.path().join("cmdline")).ok()).filter(|c| String::from_utf8_lossy(c).contains(&*t.path().to_string_lossy())).count();
+    let wait = |what: &str, ok: &dyn Fn() -> bool| {
+        let start = std::time::Instant::now();
+        while !ok() {
+            assert!(start.elapsed().as_secs() < 20, "{what}: {} left", left());
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+    };
+    let mut child = eval(&format!("script/{}", slow.display()), "slow").stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn().unwrap();
+    wait("the command started", &|| left() >= 3);
+    child.kill().unwrap();
+    child.wait().unwrap();
+    wait("nothing goes on after a kill -9", &|| left() == 0);
+}
+
+/// The project as it was before the session's changes, with its first message.
+#[test]
+fn a_session_becomes_a_task() {
+    let t = tempfile::tempdir().unwrap();
+    let proj = t.path().join("proj");
+    std::fs::create_dir(&proj).unwrap();
+    std::fs::write(proj.join("greet.txt"), "hello\n").unwrap();
+    telar(t.path()).args(["run", "-m", &script(t.path()), "--cwd"]).arg(&proj).arg("Say hola, please").output().unwrap();
+    assert_eq!(std::fs::read_to_string(proj.join("greet.txt")).unwrap(), "hola\n");
+    let make = || telar(t.path()).args(["evolve", "task", "last", "--check", "grep -q hola greet.txt"]).current_dir(&proj).output().unwrap();
+    let out = make();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let task = t.path().join("data/evolve/tasks/say-hola-please");
+    assert_eq!(std::fs::read_to_string(task.join("repo/greet.txt")).unwrap(), "hello\n");
+    assert_eq!(telar::eval::load(&task, &[]).unwrap()[0].spec.prompt, "Say hola, please");
+    make();
+    assert!(t.path().join("data/evolve/tasks/say-hola-please-2").exists(), "it doesn't replace one");
+    // A folder that was empty, and a message without letters for a folder name.
+    let new = t.path().join("new");
+    std::fs::create_dir(&new).unwrap();
+    telar(t.path()).args(["run", "-m", &script(t.path()), "--cwd"]).arg(&new).arg("сделай приложение").output().unwrap();
+    let out = telar(t.path()).args(["evolve", "task", "last", "--check", "true"]).current_dir(&new).output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let task = t.path().join("data/evolve/tasks/task");
+    assert_eq!((std::fs::read_dir(task.join("repo")).unwrap().count(), telar::eval::load(&task, &[]).unwrap()[0].spec.prompt.as_str()), (0, "сделай приложение"));
+    // The project's own files and its undo are untouched by it.
+    assert_eq!(std::fs::read_to_string(proj.join("greet.txt")).unwrap(), "hola\n");
+    assert!(telar(t.path()).args(["undo", "last"]).current_dir(&proj).output().unwrap().status.success());
+    assert_eq!(std::fs::read_to_string(proj.join("greet.txt")).unwrap(), "hello\n");
 }
 
 /// A failed attempt still cost something, and cost per solved task has to include it.
@@ -771,6 +989,117 @@ fn recipe_run_saves_memory_and_proposes_a_skill_for_review() {
     assert!(units.contains("OnCalendar=Mon..Fri 09:00") && units.contains(r#""--max-cost" "0.25""#) && units.contains("Next run:"), "{units}{}", String::from_utf8_lossy(&out.stderr));
     let out = telar(t.path()).args(["schedule", "add", "x", "--recipe", "greet", "--param", "word=a", "--at", "whenever", "--dry-run", "--cwd"]).arg(&proj).output().unwrap();
     assert!(String::from_utf8_lossy(&out.stderr).contains("not a schedule systemd understands"));
+}
+
+/// The packages' `telar` starts the app's own program with TELAR_CLI set. It still says `telar`,
+/// and the agent's commands don't get the variable: an app they start is to open.
+#[cfg(unix)]
+#[test]
+fn the_app_as_command_line_goes_by_its_name() {
+    let t = tempfile::tempdir().unwrap();
+    let app = t.path().join("telar-app");
+    std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_telar"), &app).unwrap();
+    let help = Command::new(app).args(["run", "--help"]).output().unwrap();
+    assert!(String::from_utf8_lossy(&help.stdout).contains("Usage: telar run "), "{}", String::from_utf8_lossy(&help.stdout));
+
+    let turns = json!([[{"tool_call": {"id": "1", "name": "bash", "args_json": json!({"command": "echo \"cli=${TELAR_CLI-none}\""}).to_string()}}], [{"text_delta": "ok"}]]);
+    std::fs::write(t.path().join("s.json"), turns.to_string()).unwrap();
+    let out = telar(t.path()).env("TELAR_CLI", "1").args(["run", "--json", "--mode", "full", "-m", &format!("script/{}/s.json", t.path().display()), "--cwd"]).arg(t.path()).arg("x").output().unwrap();
+    assert!(String::from_utf8_lossy(&out.stdout).contains("cli=none"), "{}", String::from_utf8_lossy(&out.stdout));
+}
+
+/// A proposal that repeats an installed skill says so, to the agent and to the user, and takes
+/// its place only when the user says so.
+#[test]
+fn a_repeated_skill_is_noticed_and_replaced_only_on_request() {
+    let t = tempfile::tempdir().unwrap();
+    let proj = t.path().canonicalize().unwrap().join("proj");
+    let write = |f: PathBuf, text: &str| {
+        std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+        std::fs::write(f, text).unwrap();
+    };
+    // The skill's folder has another name than the skill, which `accept` has to notice.
+    let old = proj.join(".telar/skills/db/SKILL.md");
+    let steps = "1. Create the file with `sqlx migrate add <name>`.\n2. Run `sqlx migrate run`.\n3. Run `cargo sqlx prepare` and commit `.sqlx`.";
+    write(old.clone(), &format!("---\nname: add-migration\ndescription: Add a database migration\n---\n\n{steps}\n"));
+    let git = |args: &[&str]| assert!(Command::new("git").args(["-c", "user.name=t", "-c", "user.email=t@t"]).args(args).current_dir(&proj).output().unwrap().status.success());
+    git(&["init", "-q"]);
+    git(&["add", "-A"]);
+    git(&["commit", "-qm", "x"]);
+    let propose = |name: &str, more: &str| {
+        let call = json!({"name": name, "description": "Add a migration to the database", "instructions": format!("{steps}\n{more}")});
+        write(t.path().join("script.json"), &json!([[{"tool_call": {"id": "1", "name": "propose_skill", "args_json": call.to_string()}}], [{"text_delta": "ok"}]]).to_string());
+        let model = format!("script/{}", t.path().join("script.json").display());
+        // In a worktree: the proposal still belongs to the project.
+        let out = telar(t.path()).args(["run", "--json", "--worktree", "-m", &model, "--cwd"]).arg(&proj).arg("go").output().unwrap();
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let curator = |args: &[&str]| {
+        let out = telar(t.path()).current_dir(&proj).arg("curator").args(args).output().unwrap();
+        (out.status.success(), format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr)))
+    };
+
+    let said = propose("schema-change", "4. CI fails without it.");
+    assert!(said.contains("It resembles the skill add-migration") && said.contains("under the name add-migration"), "{said}");
+    let (_, list) = curator(&["list"]);
+    assert!(list.contains(&format!("from {}\n", proj.display())) && list.contains(&format!("resembles add-migration in {}", old.parent().unwrap().display())), "{list}");
+    assert!(curator(&["reject", "schema-change"]).0);
+
+    let said = propose("add-migration", "4. CI fails without it.");
+    assert!(said.contains("A skill of this name is installed already"), "{said}");
+    let before = std::fs::read_to_string(&old).unwrap();
+    let (_, show) = curator(&["show", "add-migration"]);
+    assert!(show.contains("same name as the installed add-migration") && show.contains("\n+ 4. CI fails without it.\n") && show.contains("\n- description: Add a database migration\n"), "{show}");
+    let (ok, why) = curator(&["accept", "add-migration"]);
+    assert!(!ok && why.contains("--force"), "{why}");
+    assert_eq!(std::fs::read_to_string(&old).unwrap(), before);
+    let (ok, why) = curator(&["accept", "add-migration", "--force"]);
+    assert!(ok, "{why}");
+    assert!(std::fs::read_to_string(&old).unwrap().contains("4. CI fails without it."));
+    assert!(!proj.join(".telar/skills/add-migration").exists(), "not a second skill of the same name");
+}
+
+#[cfg(unix)]
+#[test]
+fn only_telars_own_skills_are_archived_and_they_come_back() {
+    let t = tempfile::tempdir().unwrap();
+    let home = t.path().canonicalize().unwrap();
+    let proj = home.join("proj");
+    let (mine, projects, claude, dotfiles) = (home.join("config/telar/skills"), proj.join(".telar/skills"), home.join(".claude/skills"), home.join("dotfiles"));
+    for (dir, name) in [(&mine, "mine"), (&projects, "ours"), (&claude, "theirs"), (&dotfiles, "linked")] {
+        std::fs::create_dir_all(dir.join(name)).unwrap();
+        std::fs::write(dir.join(name).join("SKILL.md"), format!("---\nname: {name}\ndescription: {name}\n---\nDo it.")).unwrap();
+        std::fs::write(dir.join(name).join("run.sh"), "x").unwrap();
+    }
+    std::os::unix::fs::symlink(dotfiles.join("linked"), mine.join("linked")).unwrap();
+    let curator = |args: &[&str]| {
+        let out = telar(&home).current_dir(&proj).arg("curator").args(args).output().unwrap();
+        (out.status.success(), format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr)))
+    };
+    for (name, dir) in [("mine", mine.join("mine")), ("ours", projects.join("ours"))] {
+        let (ok, said) = curator(&["archive", name]);
+        assert!(ok && said.contains(&format!("telar curator restore {name}")), "{said}");
+        assert!(!dir.exists() && curator(&["check"]).1.contains(&format!("Archived: {name}.")));
+        // Something else took its place: both stay.
+        std::fs::create_dir(&dir).unwrap();
+        let (ok, said) = curator(&["restore", name]);
+        assert!(!ok && said.contains("exists"), "{said}");
+        std::fs::remove_dir(&dir).unwrap();
+        assert!(curator(&["restore", name]).0);
+        assert!(dir.join("SKILL.md").exists() && dir.join("run.sh").exists() && !curator(&["check"]).1.contains("Archived"));
+        assert!(!curator(&["restore", name]).0);
+    }
+    for (name, dir, why) in [("theirs", &claude, "isn't one of Telar's own folders"), ("linked", &dotfiles, "is a link")] {
+        let (ok, said) = curator(&["archive", name]);
+        assert!(!ok && said.contains(why), "{said}");
+        assert!(dir.join(name).join("SKILL.md").exists());
+    }
+    assert!(mine.join("linked").is_symlink());
+    // The whole folder can be a link too.
+    std::fs::rename(&mine, home.join("dotfiles/skills")).unwrap();
+    std::os::unix::fs::symlink(home.join("dotfiles/skills"), &mine).unwrap();
+    assert!(!curator(&["archive", "mine"]).0 && mine.join("mine/SKILL.md").exists());
+    assert_eq!(std::fs::read_dir(home.join("data/archive")).unwrap().count(), 0, "nothing is left of refused ones");
 }
 
 #[test]

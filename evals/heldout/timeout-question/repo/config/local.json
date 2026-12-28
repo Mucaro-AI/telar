@@ -1,0 +1,8 @@
+{
+  "*": {
+    "retries": 0
+  },
+  "ledger": {
+    "url": "http://localhost:8117"
+  }
+}

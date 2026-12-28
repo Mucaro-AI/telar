@@ -1,4 +1,4 @@
-import type { DiffLine } from "@/components/ui/file-changes"
+import type { DiffHunk, DiffLine } from "@/components/ui/file-changes"
 
 /** What changed between two texts, line by line (longest common subsequence), so an
  *  edit's unchanged lines show as context instead of as removed and added again. */
@@ -27,4 +27,21 @@ export function diffLines(a: string[], b: string[]): DiffLine[] {
     }
   }
   return [...as("context", a.slice(0, head)), ...mid, ...as("remove", x.slice(i)), ...as("add", y.slice(j)), ...as("context", a.slice(a.length - tail))]
+}
+
+/** The changed parts of two whole files, each with a few unchanged lines around it. */
+export function diffHunks(a: string, b: string, around = 3): DiffHunk[] {
+  const lines = diffLines(a.trimEnd().split("\n"), b.trimEnd().split("\n"))
+  const near = lines.map((_, i) => lines.slice(Math.max(0, i - around), i + around + 1).some((l) => l.type !== "context"))
+  const out: DiffHunk[] = []
+  let was = 1, is = 1
+  lines.forEach((l, i) => {
+    if (near[i]) {
+      if (!near[i - 1]) out.push({ id: `h${i}`, oldStart: was, newStart: is, lines: [] })
+      out[out.length - 1].lines.push(l)
+    }
+    if (l.type !== "add") was++
+    if (l.type !== "remove") is++
+  })
+  return out
 }

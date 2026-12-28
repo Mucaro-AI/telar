@@ -198,13 +198,18 @@ pub type Usage = (u64, u64, u64, Option<f64>);
 pub type Reply = (String, Option<Usage>);
 type Summary = (usize, String, Option<(u64, u64, u64, Option<f64>)>);
 
+/// Characters that don't show, or change the order of what is around them. Text with them can
+/// say something else to a model than to the person who reads it.
+pub(crate) fn invisible(c: char) -> bool {
+    matches!(c, '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}' | '\u{1160}' | '\u{17b4}' | '\u{17b5}' | '\u{180b}'..='\u{180f}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{2800}' | '\u{3164}' | '\u{fe00}'..='\u{fe0f}' | '\u{feff}' | '\u{ffa0}' | '\u{fff9}'..='\u{fffb}' | '\u{1bca0}'..='\u{1bca3}' | '\u{1d173}'..='\u{1d17a}' | '\u{e0000}'..='\u{e0fff}')
+}
+
 /// A title as the small model wrote it, made fit for a list: its first line as plain text,
 /// without quotes, Markdown or characters that don't show, at most 6 words and 60 characters.
 /// None when nothing is left.
 pub fn clean_title(raw: &str) -> Option<String> {
     let wrap = |c: char| c.is_whitespace() || "'´‘’_#".contains(c);
-    // Zero-width and text direction characters can hide or reorder what is around them.
-    let hidden = |c: char| "\"“”„«»`*".contains(c) || matches!(c, '\u{ad}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}');
+    let hidden = |c: char| "\"“”„«»`*".contains(c) || invisible(c);
     let line = raw.lines().map(|l| l.chars().filter(|c| !hidden(*c)).map(|c| if c.is_control() { ' ' } else { c }).collect::<String>()).find(|l| !l.trim_matches(wrap).is_empty())?;
     let mut title = String::new();
     for w in line.trim_matches(wrap).trim_end_matches(['.', '。']).trim_matches(wrap).split_whitespace().take(6) {

@@ -13,7 +13,7 @@ What it does:
 
 ## Build it
 
-There are no ready-made downloads; you build Telar from this repository. You need:
+There are no ready-made downloads; you build Telar from this repository. This is the short way. [Installing Telar](docs/install.md) has the packages for Debian, Fedora and Arch, with a menu entry, and how to update and remove Telar. You need:
 
 - Rust 1.92 or newer, a C compiler, and git.
 - For the app: Node.js 22.13 or newer in the 22 series, or 24 and newer, with npm. On Linux also the development files of D-Bus and WebKitGTK 4.1. `pkg-config --modversion dbus-1 webkit2gtk-4.1` prints two versions when they are there.
@@ -89,11 +89,14 @@ In the app, choose the project folder at the top, pick a model, and type the tas
 
 ## Read on
 
+- [Installing Telar](docs/install.md): packages, from source, updating, removing, where your data is
 - [Providers and models](docs/providers.md): connecting, local models, your own servers, fallback, spend limit
 - [Permissions and safety](docs/permissions.md): modes, rules, the sandbox, trust, plan mode, and what none of them catch
 - [Undoing things](docs/undo.md): Revert, Rewind, `telar undo`, and what snapshots leave out
 - [Sessions, worktrees and the Board](docs/sessions.md): resuming, working side by side, comparing models, committing
 - [Extending Telar](docs/extending.md): instructions, memory, skills, commands, subagents, hooks, MCP servers, plugins, recipes, schedules
+- [Improving Telar](docs/improving.md): test tasks, searching for better instructions, using and removing them
 - [Editors](docs/editors.md): Telar inside Zed and others, and other agents inside Telar
 - [Reference](docs/reference.md): every setting, environment variable and command
+- [Network use](docs/network.md): every host Telar contacts, when, and how to stop it. There is no telemetry.
 - [Troubleshooting](docs/troubleshooting.md)

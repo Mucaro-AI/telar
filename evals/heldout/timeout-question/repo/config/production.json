@@ -1,0 +1,10 @@
+{
+  "*": {},
+  "ledger": {
+    "timeout_s": 6.0,
+    "retries": 2
+  },
+  "search": {
+    "timeout_s": 1.0
+  }
+}

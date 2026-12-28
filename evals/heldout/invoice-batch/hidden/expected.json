@@ -1,0 +1,22 @@
+{
+ "invoice": {
+  "alder": "INVOICE  Alder & Sons\n----------------------------------------------\n4 x pallet, stored                      €74.00\n----------------------------------------------\nTax                                     €15.54\nTotal                                   €89.54\n\nPayable within 30 days.\n",
+  "birch": "INVOICE  Birch Printing\n----------------------------------------------\n12 x pallet, stored                    €222.00\n2 x pickup                              €59.90\n----------------------------------------------\nDiscount                               -€42.29\nTax                                     €50.32\nTotal                                  €289.93\n\nPayable within 30 days.\nThank you for ten years of business.\n",
+  "cobalt": "INVOICE  Cobalt Farms\n----------------------------------------------\n30 x pallet, cooled                    €933.00\n----------------------------------------------\nTax                                    €195.93\nTotal                                 €1128.93\n\nPayable within 30 days.\n",
+  "dune": "INVOICE  Dune Logistics\n----------------------------------------------\n1 x container                          €480.00\n5 x pickup                             €149.75\nCustoms surcharge                       €25.00\nExpress surcharge                       €15.00\n----------------------------------------------\nTax                                    €140.65\nTotal                                  €810.40\n\nPayable within 30 days.\nPartner price list 2026 applies.\n",
+  "ember": "INVOICE  Ember Studio\n----------------------------------------------\n7 x crate                               €69.65\nExpress surcharge                       €15.00\nWeekend surcharge                        €9.00\n----------------------------------------------\nTax                                     €19.67\nTotal                                  €113.32\n\nPayable within 30 days.\nPartner price list 2026 applies.\n",
+  "fjord": "INVOICE  Fjord Relief\n----------------------------------------------\n9 x pallet, stored                     €166.50\n----------------------------------------------\nTax                                     €14.99\nTotal                                  €181.49\n\nPayable within 30 days.\n",
+  "grove": "INVOICE  Grove Hotel\n----------------------------------------------\n16 x linen cage                        £198.40\nExpress surcharge                       £15.00\nWeekend surcharge                        £9.00\n----------------------------------------------\nTax                                     £46.70\nTotal                                  £269.10\n\nPayable within 30 days.\nPartner price list 2026 applies.\n",
+  "harbor": "INVOICE  Harbor Clinic\n----------------------------------------------\n3 x crate, sealed                       €44.85\n----------------------------------------------\nTax                                      €9.42\nTotal                                   €54.27\n\nPayable within 30 days.\n"
+ },
+ "reminder": {
+  "alder": "Dear Alder & Sons, it may have slipped your mind: your payment is 16 days late.",
+  "birch": "",
+  "cobalt": "Dear Cobalt Farms, it may have slipped your mind: your payment is 15 days late.",
+  "dune": "",
+  "ember": "Ember Studio: despite our earlier letter your payment is 20 days late. We have to charge €10.00 for this reminder.",
+  "fjord": "",
+  "grove": "Dear Grove Hotel, it may have slipped your mind: your payment is 14 days late.",
+  "harbor": ""
+ }
+}

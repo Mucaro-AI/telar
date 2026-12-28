@@ -1,0 +1,12 @@
+{
+  "year": 2026,
+  "customer": {"name": "Ana Ruiz", "since": 2013},
+  "plan": {"name": "Plus", "fee": 24.95, "minutes": 100, "texts": 50, "data_gb": 10},
+  "usage": {
+    "calls": [{"seconds": 6135}, {"seconds": 61}, {"seconds": 240, "zone": "us"}, {"seconds": 30, "zone": "eu"}],
+    "texts": 77,
+    "data_gb": 12.34,
+    "purchases": [{"name": "Ringtone", "price": 1.99, "count": 2}, {"name": "Red Cross", "price": 5, "donation": true}]
+  },
+  "credits": [{"reason": "outage on 3 May", "amount": 4.5}]
+}

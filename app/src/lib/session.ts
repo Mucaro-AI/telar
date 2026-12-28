@@ -20,9 +20,49 @@ export type ToolPart = {
 type TextPart = { type: "text"; text: string }
 type Part = TextPart | ToolPart
 
-export type Msg = { id: string; role: "user" | "assistant"; parts: Part[]; done: boolean; /** Files in the session's folder (`actions.image`). */ images?: string[]; /** Telar wrote this to the agent, not the user. */ note?: boolean; /** A run ended with this reply. */ ended?: boolean; /** The user stopped the reply before it began or in the middle of its text. */ stopped?: boolean }
+export type Msg = { id: string; role: "user" | "assistant"; parts: Part[]; done: boolean; /** Files in the session's folder (`actions.image`). */ images?: string[]; /** Telar wrote this to the agent, not the user. */ note?: boolean; /** A run ended with this reply. */ ended?: boolean; /** The user stopped the reply before it began or in the middle of its text. */ stopped?: boolean; /** Why the run that ended here failed. */ error?: string } & MsgTimes
+/** What the session had used so far. */
+export type Used = { tokens: number; cost: number }
+/** Of the user's messages, for the timeline. `at` and `ms`: when the agent read it and how long it
+ *  worked on it, for one of this window. `after`: a loaded one came later than this. */
+type MsgTimes = { at?: number; after?: number; ms?: number; used?: Used }
 
 export type Model = { spec: string; name: string; detail: string; free: boolean; context?: number | null; price: [number, number] }
+/** A search for better instructions, as core/src/evolve.rs keeps it. */
+export type Versus = { before: [number, number]; after: [number, number]; success: number; success_p: number; cost: number; cost_p: number }
+export type EvolveRun = {
+  id: string
+  started: number
+  tasks: string
+  holdout: string | null
+  model: string
+  editor: string
+  search: string[]
+  held: string[]
+  rounds: number
+  runs: number
+  finals: number
+  budget: number
+  spent: number
+  /** The first is what was in use at the start. */
+  trees: { why: string; versus: Versus | null; kept: boolean }[]
+  best: number
+  verdicts: { tree: number; versus: Versus; chance: number; better: boolean }[]
+  step: "baseline" | "propose" | "probe" | "decide" | "finished"
+  done: number
+  of: number
+  error: string | null
+}
+export type EvolvePage = {
+  runs: { run: EvolveRun; running: boolean; better: boolean | null; in_use: boolean }[]
+  tasks: { name: string; prompt: string; check: string }[]
+  applied: Record<string, string>
+  /** Something is in use, which can also be a change that only takes files away. */
+  can_undo: boolean
+  /** Why the sandbox it needs doesn't work here. */
+  sandbox: string | null
+}
+export type EvolveStart = Pick<EvolveRun, "model" | "rounds" | "runs" | "finals" | "budget" | "holdout"> & { tasks: string | null; editor: string | null; id: string | null }
 export type SessionRow = { id: string; title: string; cwd: string; model: string; end: string; snippet?: string | null; pinned?: boolean; archived?: boolean; updated?: number }
 /** Where a provider's key comes from; null when it isn't connected. */
 export type KeySource = "environment" | "keyring" | null
@@ -35,9 +75,22 @@ export type MemoryPage = {
   project: { path: string; entries: string[] }
   user: { path: string; entries: string[] }
   limit: number
-  proposals: { name: string; description: string; project: string; instructions: string }[]
+  /** `text` is the file that adding it writes, `replaces` the skill of its name that it would overwrite. */
+  proposals: { name: string; description: string; project: string; instructions: string; text: string; like: { name: string; path: string; same_name: boolean } | null; replaces: Record<"project" | "user", { path: string; text: string } | null> }[]
   recipes: { name: string; description: string; params: Record<string, string>; model: string | null; project: boolean; ok: boolean }[]
   schedules: { name: string; at: string; recipe: string; cwd: string; next: string | null; max_cost: number }[]
+}
+/** `movable`: it is in one of Telar's own folders, so it can be archived. */
+export type InstalledSkill = { name: string; path: string; movable: boolean }
+/** Skills that went unused for `days`, and pairs that repeat each other. `covered`: the logs go
+ *  back that far; otherwise `stale` is empty. Times are in milliseconds since 1970. */
+export type SkillReport = {
+  days: number
+  sessions: number
+  since: number | null
+  covered: boolean
+  stale: (InstalledSkill & { tokens: number; last: number | null })[]
+  alike: [InstalledSkill, InstalledSkill][]
 }
 type RunOpts = { mode?: Mode | null; profile?: Profile | null; maxCost?: number | null; worktree?: boolean }
 export type PermissionAsk = { seq: number; tool: string; arg: string; reason: string; rule: string }
@@ -64,6 +117,8 @@ export type State = {
   review: PlanReview | null
   plan: PlanStep[]
   cost: number
+  /** Input and output of all its requests. */
+  tokens: number
   /** Prompt size of the latest turn, and the part of it read from cache. */
   context: number
   cachedPct: number
@@ -112,7 +167,7 @@ export const draftKey = (s: State) => s.id ?? s.viewing ?? "new"
 export type Worktree = { id: string; repo: string; path: string; branch: string; base: string; cwd: string; model: string; task: string; arena?: string | null }
 export type WorktreeStat = { files: number; added: number; removed: number }
 /** What one live session owns; the rest of State is the window's. */
-const SLICE = ["id", "messages", "queued", "running", "permission", "question", "review", "mode", "plan", "cost", "context", "cachedPct", "error", "retry", "failed", "mcp", "worktree", "cwd", "model"] as const
+const SLICE = ["id", "messages", "queued", "running", "permission", "question", "review", "mode", "plan", "cost", "tokens", "context", "cachedPct", "error", "retry", "failed", "mcp", "worktree", "cwd", "model"] as const
 export type Slice = Pick<State, (typeof SLICE)[number]>
 const sliceOf = (s: State) => Object.fromEntries(SLICE.map((k) => [k, s[k]])) as Slice
 
@@ -172,6 +227,7 @@ let state: State = {
   review: null,
   plan: [],
   cost: 0,
+  tokens: 0,
   context: 0,
   cachedPct: 0,
   error: null,
@@ -197,6 +253,7 @@ let state: State = {
 }
 
 const listeners = new Set<() => void>()
+export const subscribe = (l: () => void) => (listeners.add(l), () => void listeners.delete(l))
 const set = (fn: (s: State) => Partial<State>) => {
   state = { ...state, ...fn(state) }
   listeners.forEach((l) => l())
@@ -210,7 +267,7 @@ const setOf = (sid: string | null) => (sid && sid !== state.id ? setBg(sid) : se
 const pickSlice = (p: Partial<State>) => Object.fromEntries(Object.entries(p).filter(([k]) => (SLICE as readonly string[]).includes(k))) as Partial<Slice>
 export const useSession = () =>
   useSyncExternalStore(
-    (l) => (listeners.add(l), () => listeners.delete(l)),
+    subscribe,
     () => state,
   )
 export const getState = () => state
@@ -253,8 +310,28 @@ const settle = (ms: Msg[]): Msg[] =>
 
 /** The run is over too, with the last reply. An empty one was stopped before it began, if the
  *  user did stop the run: it can also end at a limit, or because the model said nothing. */
-const ended = (ms: Msg[], stopped = false): Msg[] =>
-  settle(ms).map((m, i, all) => (i === all.length - 1 && !m.ended ? { ...m, ended: true, ...(stopped && m.role === "assistant" && !m.parts.length ? { stopped: true } : {}) } : m))
+const ended = (ms: Msg[], stopped = false, error?: string): Msg[] =>
+  settle(ms).map((m, i, all) => (i === all.length - 1 && !m.ended ? { ...m, ended: true, ...(stopped && m.role === "assistant" && !m.parts.length ? { stopped: true } : {}), ...(error ? { error } : {}) } : m))
+
+/** The latest message of the user, with how long the run that ends now worked on it. */
+const timed = (ms: Msg[]): Msg[] => {
+  const i = ms.findLastIndex((m) => m.role === "user" && !m.note), at = ms[i]?.at
+  return at && ms[i].ms == null ? ms.with(i, { ...ms[i], ms: Date.now() - at }) : ms
+}
+
+/** The call that runs now: the first one of the latest reply without a result, of `tool` if one is.
+ *  A script's own calls aren't in the thread, so they count as the script's. */
+const withCurrent = (ms: Msg[], tool: unknown, args: ToolPart["args"]): Msg[] => {
+  const open = lastAssistant(ms)?.parts.filter(isOpen) ?? []
+  const now = open.find((p) => (p.args.__tool ?? p.toolName) === tool) ?? open[0]
+  return now ? withOpen(ms, (m) => ({ ...m, parts: m.parts.map((p) => (p === now ? { ...now, args: { ...now.args, ...args } } : p)) })) : ms
+}
+
+/** What was used is known right after a reply, so its calls get it then. */
+const withUsed = (ms: Msg[], used: Used): Msg[] => {
+  const fresh = (p: Part): p is ToolPart => p.type === "tool-call" && !p.toolName.startsWith("__") && !p.args.__used
+  return lastAssistant(ms)?.parts.some(fresh) ? withOpen(ms, (m) => ({ ...m, parts: m.parts.map((p) => (fresh(p) ? { ...p, args: { ...p.args, __used: used } } : p)) })) : ms
+}
 
 const lines = (t: string) => (t === "" ? [] : t.replace(/\n$/, "").split("\n"))
 /** One edit call as one hunk (its id is the call id, so review can revert it). Where an edit
@@ -317,16 +394,18 @@ function patchChanges(input: string, id: string, result = ""): FileChange[] {
 
 type Call = { id: string; name: string; args_json: string }
 /** A call as the transcript shows it, until its result comes. */
-function toolPart(c: Call): ToolPart {
+function toolPart(c: Call, live: boolean): ToolPart {
   let args: Record<string, unknown>
   try { args = JSON.parse(c.args_json) } catch { args = { raw: c.args_json } }
-  const ui = { __status: "running", __at: Date.now() }
+  const ui = { __status: "running", __at: live ? Date.now() : undefined }
   if (c.name === "edit" || c.name === "write" || c.name === "apply_patch") {
     const files = c.name === "apply_patch" ? patchChanges(String(args.input ?? ""), c.id) : fileChange(c.name, args, c.id)
     return { type: "tool-call", toolCallId: c.id, toolName: "edit", args: { ...args, files, __tool: c.name, ...ui } }
   }
   return { type: "tool-call", toolCallId: c.id, toolName: c.name, args: { ...args, ...ui } }
 }
+/** A line in the transcript about the session itself: its context, its model, a notice. */
+const aside = (args: ToolPart["args"], live: boolean): ToolPart => ({ type: "tool-call", toolCallId: uid("k"), toolName: "__compact", args: { ...args, __at: live ? Date.now() : undefined }, result: "" })
 /** The images an event brings, by their file in the session's folder. */
 const filesIn = (e: Record<string, unknown>) => ((e.images as { file: string }[] | undefined) ?? []).map((i) => i.file)
 /** The call with its result, which also says where an edit landed. */
@@ -360,6 +439,7 @@ function given(tool: string, arg: string): string {
 
 type Ev = { type: string; [k: string]: unknown }
 const streamed: Record<string, boolean> = {} // text deltas arrived for a session's current model turn
+const asked: Record<string, boolean> = {} // a session's next `permission` event is the user's answer
 
 // Desktop notifications for these come from the bridge (src-tauri/src/bridge.rs).
 const ENDS: Record<string, string> = {
@@ -374,7 +454,7 @@ function subStep(sub: SubRun, e: Record<string, unknown>, task: string, live: bo
   const ms = sub.at && Date.now() - sub.at
   switch (e.type) {
     case "assistant":
-      return { retry: undefined, calls: [...sub.calls, ...((e.calls as Call[]) ?? []).map((c) => toolPart({ ...c, id: `${task}/${c.id}` }))] }
+      return { retry: undefined, calls: [...sub.calls, ...((e.calls as Call[]) ?? []).map((c) => toolPart({ ...c, id: `${task}/${c.id}` }, live))] }
     case "tool_result": {
       // The latest one: some local models use the same ids in every turn.
       const at = sub.calls.findLastIndex((c) => c.toolCallId === `${task}/${e.id}`)
@@ -423,6 +503,7 @@ function fold(e: Ev, live: boolean, sid: string | null = null) {
         })
         return {
           messages,
+          tokens: st.tokens + usage,
           cost: st.cost + (inner.type === "usage" || inner.type === "compact" ? Number(inner.cost) || 0 : 0),
           // `question_wait` follows with the number to answer it by.
           ...(inner.type === "question" ? { question: { question: `${who}: ${inner.question}`, options: (inner.options as string[]) ?? [] } } : {}),
@@ -432,13 +513,15 @@ function fold(e: Ev, live: boolean, sid: string | null = null) {
     case "user": {
       const text = userText(String(e.text))
       const images = filesIn(e)
+      const when = live ? { at: Date.now() } : e.after ? { after: Number(e.after) } : {}
+      asked[key] = false
       return set((s) => ({
         error: null,
         failed: false,
         queued: live && !e.note ? withoutFirst(s.queued, (q) => q.text.trim() === text.trim()) : s.queued,
         messages: [
           ...settle(s.messages),
-          { id: uid("u"), role: "user", parts: [{ type: "text", text }], done: true, ...(images.length ? { images } : {}), ...(e.note ? { note: true } : {}) },
+          { id: uid("u"), role: "user", parts: [{ type: "text", text }], done: true, ...(images.length ? { images } : {}), ...(e.note ? { note: true } : {}), ...when, ...(s.tokens ? { used: { tokens: s.tokens, cost: s.cost } } : {}) },
           ...(live ? [{ id: uid("a"), role: "assistant" as const, parts: [], done: false }] : []),
         ],
       }))
@@ -465,7 +548,7 @@ function fold(e: Ev, live: boolean, sid: string | null = null) {
         }),
       }))
     case "notice": {
-      const part: ToolPart = { type: "tool-call", toolCallId: uid("k"), toolName: "__compact", args: { kind: "notice", text: e.message }, result: "" }
+      const part = aside({ kind: "notice", text: e.message }, live)
       // Messages are read in the order they were sent, so the blocked one is the first.
       const blocked = live && String(e.message).startsWith("A UserPromptSubmit hook blocked your message")
       return set((s) => ({ queued: blocked ? s.queued.slice(1) : s.queued, messages: withOpen(s.messages, (m) => ({ ...m, parts: [...m.parts, part] })) }))
@@ -476,7 +559,7 @@ function fold(e: Ev, live: boolean, sid: string | null = null) {
       const addText = !streamed[key] && text.trim() !== ""
       streamed[key] = false
       let plan: PlanStep[] | null = null
-      const tools = calls.map(toolPart)
+      const tools = calls.map((c) => toolPart(c, live))
       for (const p of tools) if (p.toolName === "todo") plan = planFrom(p.args)
       return set((s) => ({
         plan: plan ?? s.plan,
@@ -484,9 +567,12 @@ function fold(e: Ev, live: boolean, sid: string | null = null) {
       }))
     }
     case "tool_result":
-      return set((s) => ({
-        messages: withCall(s.messages, e.id, (p) => withResult(p, e, live)),
-      }))
+      return set((s) => {
+        const messages = withCall(s.messages, e.id, (p) => withResult(p, e, live))
+        // Calls of one reply run one after another, but for subagents, which can run together.
+        const next = live && lastAssistant(messages)?.parts.find(isOpen)
+        return { messages: next && next.toolName !== "task" ? withCurrent(messages, null, { __at: Date.now() }) : messages }
+      })
     case "reverted": {
       const ids = (e.ids as string[]) ?? []
       return set((s) => ({
@@ -510,6 +596,22 @@ function fold(e: Ev, live: boolean, sid: string | null = null) {
     }
     case "permission_request":
       return set(() => ({ permission: { seq: Number(e.seq), tool: String(e.tool), arg: given(String(e.tool), String(e.arg)), reason: String(e.reason), rule: String(e.rule) } }))
+    case "permission": {
+      // What was decided about the call that runs now. Most are settled by a rule; the ones the user
+      // was asked about are marked.
+      const mine = asked[key]
+      asked[key] = false
+      return mine ? set((s) => ({ messages: withCurrent(s.messages, e.tool, { __asked: e.decision }) })) : undefined
+    }
+    case "checkpoint": {
+      // Made right before the call that runs now. The bridge adds the time when a session is loaded.
+      // An undo makes one too (turn 0), and so do subagents, whose calls aren't told apart here.
+      if (!e.at || e.turn === 0) return
+      return set((s) => {
+        const now = lastAssistant(s.messages)?.parts.find(isOpen)
+        return now && now.toolName !== "task" && !now.args.__at ? { messages: withCurrent(s.messages, null, { __at: Number(e.at) }) } : {}
+      })
+    }
     case "question":
       return set(() => ({ question: { question: String(e.question), options: (e.options as string[]) ?? [] } }))
     case "question_wait":
@@ -517,6 +619,7 @@ function fold(e: Ev, live: boolean, sid: string | null = null) {
     case "plan_request":
       return set(() => ({ review: { seq: Number(e.seq), modes: e.modes as Mode[] } }))
     case "plan":
+      asked[key] = false // that was the wait before it
       // An approved plan ends plan mode in the core, so the mode control follows.
       return set((s) => ({
         review: null,
@@ -525,17 +628,21 @@ function fold(e: Ev, live: boolean, sid: string | null = null) {
       }))
     case "usage": {
       const input = Number(e.input), cached = Number(e.cached)
-      return set((s) => ({ context: input + Number(e.output), cachedPct: input ? Math.round((100 * cached) / input) : 0, cost: s.cost + (Number(e.cost) || 0) }))
+      return set((s) => {
+        // An outside agent reports the size of its context, with no output, and not what is new.
+        const used = { tokens: Number(e.output) ? s.tokens + input + Number(e.output) : Math.max(s.tokens, input), cost: s.cost + (Number(e.cost) || 0) }
+        return { ...used, context: input + Number(e.output), cachedPct: input ? Math.round((100 * cached) / input) : 0, messages: withUsed(s.messages, used) }
+      })
     }
     case "compact": {
       // Shown as its own line; the context chip drops to the new size until the next turn reports.
-      const part: ToolPart = { type: "tool-call", toolCallId: uid("k"), toolName: "__compact", args: { kind: e.kind, before: e.before, after: e.after, summary: e.summary }, result: "" }
+      const part = aside({ kind: e.kind, before: e.before, after: e.after, summary: e.summary }, live)
       return set((s) => ({ context: Number(e.after), cost: s.cost + (Number(e.cost) || 0), messages: withOpen(s.messages, (m) => ({ ...m, parts: [...m.parts, part] })) }))
     }
     case "check": {
       // Only a failed checkpoint shows: from here on, changes can't be undone.
       if (e.kind !== "checkpoint" || e.ok) return
-      const part: ToolPart = { type: "tool-call", toolCallId: uid("k"), toolName: "__compact", args: { kind: "no-undo", summary: e.detail }, result: "" }
+      const part = aside({ kind: "no-undo", summary: e.detail }, live)
       return set((s) => ({ messages: withOpen(s.messages, (m) => ({ ...m, parts: [...m.parts, part] })) }))
     }
     case "retry": {
@@ -556,26 +663,27 @@ function fold(e: Ev, live: boolean, sid: string | null = null) {
     case "title":
       // The small model named the session (the list has the name): its cost is the session's.
       if (live) actions.refreshSessions()
-      return set((s) => ({ cost: s.cost + (Number(e.cost) || 0) }))
+      return set((s) => ({ tokens: s.tokens + (Number(e.input) + Number(e.output) || 0), cost: s.cost + (Number(e.cost) || 0) }))
     case "fallback": {
       // The failed model and why, as a line in the transcript; the session runs on `to` from here.
-      const part: ToolPart = { type: "tool-call", toolCallId: uid("k"), toolName: "__compact", args: { kind: "fallback", from: e.from, to: e.to, summary: e.error }, result: "" }
+      const part = aside({ kind: "fallback", from: e.from, to: e.to, summary: e.error }, live)
       return set((s) => ({ model: live ? String(e.to) : s.model, messages: withOpen(s.messages, (m) => ({ ...m, parts: [...m.parts, part] })) }))
     }
     case "status":
+      asked[key] = e.state === "blocked_permission" || (e.state === "working" && asked[key])
       if (e.state === "working") return set(() => ({ running: true, error: null, failed: false }))
       return
     case "done":
       if (live) actions.refreshSessions()
-      return set((s) => ({ running: false, error: ENDS[String(e.reason)] ?? s.error, permission: null, question: null, review: null, messages: ended(s.messages, e.reason === "stopped") }))
+      return set((s) => ({ running: false, error: ENDS[String(e.reason)] ?? s.error, permission: null, question: null, review: null, messages: ended(live ? timed(s.messages) : s.messages, e.reason === "stopped", ENDS[String(e.reason)]) }))
     case "error":
-      return set((s) => ({ running: false, permission: null, question: null, review: null, error: String(e.message), failed: true, messages: ended(s.messages) }))
+      return set((s) => ({ running: false, permission: null, question: null, review: null, error: String(e.message), failed: true, messages: ended(live ? timed(s.messages) : s.messages, false, String(e.message)) }))
   }
 }
 
 // ---------- actions ----------
 
-const fresh = (): Partial<State> => ({ id: null, queued: [], viewing: null, before: null, messages: [], running: false, permission: null, question: null, review: null, plan: [], cost: 0, context: 0, cachedPct: 0, error: null, retry: null, failed: false, load: null, mcp: [], worktree: null, cwd: project, mode: newMode() })
+const fresh = (): Partial<State> => ({ id: null, queued: [], viewing: null, before: null, messages: [], running: false, permission: null, question: null, review: null, plan: [], cost: 0, tokens: 0, context: 0, cachedPct: 0, error: null, retry: null, failed: false, load: null, mcp: [], worktree: null, cwd: project, mode: newMode() })
 
 const without = <T,>(o: Record<string, T>, k: string) => Object.fromEntries(Object.entries(o).filter(([x]) => x !== k))
 
@@ -831,7 +939,9 @@ export const actions = {
     const s = state, id = s.id ?? s.viewing
     if (!id || s.running) return
     const at = s.messages.flatMap((m, i) => (m.role === "user" ? [i] : []))[n]
-    go({ viewing: id, before: n, messages: s.messages.slice(0, at), worktree: s.worktree, cwd: s.cwd, mode: s.mode })
+    const messages = s.messages.slice(0, at)
+    const used = messages.flatMap((m) => [m.used, ...m.parts.map((p) => (p.type === "tool-call" ? (p.args.__used as Used | undefined) : undefined))]).findLast((u) => u)
+    go({ viewing: id, before: n, messages, ...used, worktree: s.worktree, cwd: s.cwd, mode: s.mode })
   },
   /** The inspector: every logged event, and the provider body of the latest turn. */
   async inspect() {
@@ -955,8 +1065,22 @@ export const actions = {
   },
   memoryPage: () => invoke<MemoryPage>("memory_page", { cwd: state.cwd }),
   forgetMemory: (scope: "project" | "user", entry: string) => invoke("memory_remove", { cwd: state.cwd, scope, entry }),
-  acceptSkill: (name: string, user: boolean) => invoke<string>("curator_accept", { name, user }),
+  /** Adds the proposal as it was shown, over the skill that was shown with it. */
+  acceptSkill: (p: MemoryPage["proposals"][number], user: boolean) => invoke<string>("curator_accept", { name: p.name, user, text: p.text, old: p.replaces[user ? "user" : "project"]?.text ?? null }),
   rejectSkill: (name: string) => invoke("curator_reject", { name }),
+  checkSkills: (cwd: string) => invoke<SkillReport>("curator_check", { cwd }),
+  archiveSkill: (cwd: string, name: string) => invoke("curator_archive", { cwd, name }),
+  restoreSkill: (cwd: string, name: string) => invoke("curator_restore", { cwd, name }),
+  evolvePage: () => invoke<EvolvePage>("evolve_state"),
+  evolveChanges: (id: string) => invoke<[string, string, string][]>("evolve_changes", { id }),
+  evolveStart: (start: EvolveStart) => invoke("evolve_start", { start }),
+  evolveStop: (id: string) => invoke("evolve_stop", { id }),
+  evolveApply: (id: string) => invoke("evolve_apply", { id }),
+  evolveUndo: () => invoke("evolve_undo"),
+  evolveTask: (session: string, check: string) => invoke<string>("evolve_task", { session, check }),
+  evolveTaskRemove: (name: string) => invoke("evolve_task_remove", { name }),
+  /** Asks for a folder; null when none was picked. */
+  folder: () => invoke<string | null>("pick_folder"),
   removeSchedule: (name: string) => invoke("schedule_remove", { name }),
   runSchedule: (name: string) => invoke("schedule_run", { name }),
   setUseWorktree(on: boolean) {

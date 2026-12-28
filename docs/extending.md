@@ -19,7 +19,7 @@ Most of these are files in the formats Claude Code uses, so an existing setup wo
 | `~/.claude`, `~/.config/telar` | all your projects |
 | `.claude`, `.agents`, `.telar` in the project | this project |
 
-When two have the same name, the later one in the table wins; hooks all run. What a project's own files *run* is off until you [trust the folder](permissions.md#trust). Changes count from the next session. Installed, in the app's command palette, and `telar doctor` list what was found.
+When two have the same name, the later one in the table wins; hooks all run. What a project's own files *run* is off until you [trust the folder](permissions.md#trust). Changes count from the next session. The app lists what was found under Skills & hooks, and `telar doctor` lists it too.
 
 ## Instructions
 
@@ -72,7 +72,21 @@ telar curator accept release-notes          # for this project; --user for all
 telar curator reject release-notes
 ```
 
-Read it first: it becomes instructions for later sessions.
+Read it first: it becomes instructions for later sessions. If it repeats a skill you have, `list`, `show` and the app say which one. When it has the same name, you see the difference between the two, and `accept --force` (Replace in the app) writes it over the old one.
+
+### Skills you don't need
+
+The description of every skill is in every request, so one that nobody uses still costs tokens.
+
+```sh
+telar curator check                         # --days 30 for another period
+telar curator archive release-notes
+telar curator restore release-notes
+```
+
+`check` lists the skills that no session loaded in the last 60 days, about how many tokens each one adds, and pairs that say nearly the same. The app shows the same below the list in Skills & hooks. It goes by Telar's own session logs: it doesn't know what Claude Code uses, and while the logs go back less than the period, it says so and lists nothing as unused.
+
+Nothing is moved until you ask. `archive` moves a skill's folder to `archive` in [Telar's data folder](reference.md#where-things-are), and `restore` puts it back, unless something else is there by then. Both work only on `.telar/skills` in the project and `~/.config/telar/skills`, and not through links. Skills in `.claude` and in plugins belong to other programs: remove them there.
 
 ## Slash commands
 
@@ -172,7 +186,7 @@ telar mcp login tracker      # opens the browser; finish within 5 minutes
 telar mcp logout tracker
 ```
 
-A server that needs you to sign in says so in the list, and in the app under Installed, which has a Sign in button. The sign-in is kept in your system's keyring, for that exact address.
+A server that needs you to sign in says so in the list, and in the app under Skills & hooks, MCP servers, which has a Sign in button. The sign-in is kept in your system's keyring, for that exact address.
 
 Good to know:
 
@@ -197,7 +211,7 @@ Use `--path sub/folder` for a repository that holds several. A folder on your co
 
 Telar shows what the plugin brings before it installs it, and again on update. Its hooks and MCP servers then run in every project, trusted or not.
 
-**Plugins from Claude Code** are found on their own. At first only their commands and skills work, when you type them, and no `!` lines run. To turn the rest on, use the switch under Installed, or:
+**Plugins from Claude Code** are found on their own. At first only their commands and skills work, when you type them, and no `!` lines run. To turn the rest on, use the switch under Skills & hooks, Plugins, or:
 
 ```sh
 telar plugin enable tidy

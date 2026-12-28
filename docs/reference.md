@@ -14,10 +14,11 @@
 | `~/.config/telar/providers.toml` | [Your own model servers](providers.md#your-own-openai-compatible-server) |
 | `~/.config/telar/acp.toml` | [Other agents](editors.md#other-agents-inside-telar) |
 | `~/.config/telar/mcp.json`, `hooks.json`, `memory.md`, `skills/`, `commands/`, `agents/`, `recipes/`, `plugins/` | [Your extensions](extending.md) |
+| `~/.config/telar/evolved/` | The [improvement](improving.md) in use |
 | `~/.config/telar/trusted.txt`, `reviewed/` | The folders you trust, and what you reviewed in them |
 | `.telar/settings.toml` in a project | The project's settings, once you trust it |
 | `/etc/telar/managed.toml` | [A policy for the whole computer](permissions.md#a-policy-for-a-whole-computer) |
-| `~/.local/share/telar` | Telar's data folder: `sessions`, `checkpoints`, `worktrees`, `curator` (proposed skills), `trash` |
+| `~/.local/share/telar` | Telar's data folder: `sessions`, `checkpoints`, `worktrees`, `curator` (proposed skills), `archive` (skills you put away), `trash` |
 
 `telar doctor` prints both folders. Keys are not in either; they are in your system's keyring. Session logs hold everything the agent read and wrote, file contents included. Telar removes the keys it knows and text that looks like one, but don't share a log without reading it.
 
@@ -90,7 +91,7 @@ Servers:
 | `LLAMA_HOST` | `http://127.0.0.1:8080` | Where llama.cpp's server is |
 | `LLAMA_SLOTS` | `1` | How many slots that server has (its `--parallel`) |
 | `SEARXNG_URL` | none | A SearXNG server for web search, used before Tavily. Without either, the agent has no web search. |
-| `HTTPS_PROXY`, `NO_PROXY` | none | A proxy for Telar's own requests |
+| `HTTPS_PROXY`, `NO_PROXY` | none | A proxy for Telar's own requests. [Network use](network.md) lists them. |
 
 For `telar` on the command line, the same as the option; not read by the app:
 
@@ -114,6 +115,8 @@ Folders and special cases:
 | `TELAR_TOOLS_IN_SYSTEM` | `1` or `0`: put the tool list in the instructions or not, for a local model that misses its tools. By default Telar decides from the model's template. |
 | `TELAR_CONTAINER_CLI` | The program for `telar run --container`. Otherwise `podman`, then `docker`. |
 | `TELAR_OFF` | For measurements: features to turn off, with commas between them: `elide`, `compact`, `repo_map`, `lsp`, `nudges`, `user` (your own setup) |
+| `TELAR_TREE` | For measurements: a folder laid out like `~/.config/telar` whose instructions, skills, agents and hooks are used on top of the others, in place of `evolved/`. `telar eval --tree` sets it. |
+| `TELAR_CLI` | Set to anything: the app's program runs as the command `telar`. The `telar` of the [packages](install.md#a-package) sets it. |
 | `WEBKIT_DISABLE_DMABUF_RENDERER` | For the app on Linux. Telar sets it to `1` when it finds an NVIDIA driver, unless you set it. |
 
 Telar gives the agent's commands `TELAR=1`, and hooks `CLAUDE_PROJECT_DIR` and `TELAR_PROJECT_DIR`.
@@ -135,11 +138,12 @@ Telar gives the agent's commands `TELAR=1`, and hooks `CLAUDE_PROJECT_DIR` and `
 | `telar mcp` | [MCP servers](extending.md#mcp-servers): `list`, `login`, `logout`. |
 | `telar arena` | [One task on 2 to 4 models](sessions.md#the-board-and-the-arena). |
 | `telar worktree` | [Worktrees](sessions.md#worktrees): `list`, `diff`, `apply`, `trash`. |
-| `telar curator` | [Skills the agent proposed](extending.md#skills): `list`, `show`, `accept`, `reject`. |
+| `telar curator` | [Skills the agent proposed](extending.md#skills): `list`, `show`, `accept`, `reject`. [Skills you don't need](extending.md#skills-you-dont-need): `check`, `archive`, `restore`. |
 | `telar recipe` | [Recipes](extending.md#recipes-and-schedules): `list`, `show`. |
 | `telar schedule` | [Schedules](extending.md#recipes-and-schedules): `add`, `list`, `remove`, `run`. |
 | `telar acp` | The [agent for editors](editors.md#telar-in-your-editor). An editor starts it, not you. |
 | `telar eval` | For Telar's own development: runs a set of test tasks and measures the results. It calls models many times. |
+| `telar evolve` | [Improves the agent's instructions](improving.md): `run`, `task`, `list`, `show`, `apply`, `undo`. It calls models many times. |
 | `telar debug` | `telar debug prompt` prints the last request a session sent to its model. |
 
 ## Limits

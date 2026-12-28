@@ -1,0 +1,13 @@
+prompt = """Write a new report, `reports/customer_balance.sql`: one SQL query for SQLite, run with `python3 run.py customer_balance`. It gives one row for every customer, also those who never ordered anything, with these columns in this order:
+
+- `customer`: the name
+- `orders`: how many orders the customer has placed, not counting cancelled ones
+- `last_order`: the day of the latest of those orders, NULL if there are none
+- `ordered`: what those orders cost together: their items plus their shipping
+- `paid`: all payments of the customer, also those for cancelled orders
+- `refunded`: all refunds to the customer, also those for cancelled orders, as a positive number
+- `open`: what the customer still has to pay: `ordered` minus `paid` plus `refunded` (negative if we owe the customer)
+
+Amounts are whole cents, and 0 rather than NULL if there is nothing. The rows with the highest `open` come first; rows with the same `open` are sorted by name, then by customer id."""
+check = "python3 check_report.py"
+max_turns = 30

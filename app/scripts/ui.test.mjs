@@ -19,20 +19,29 @@ const vite = await createServer({ cacheDir: `${tmpdir()}/telar-ui-test`, root: n
 after(() => vite.close())
 const { install, hook, touch } = await vite.ssrLoadModule("/src/dev/fake.ts")
 install()
-const { actions, getState, drafts, draftKey, draftOf, onNote } = await vite.ssrLoadModule("/src/lib/session.ts")
-const { diffLines } = await vite.ssrLoadModule("/src/lib/diff.ts")
+const { actions, getState, subscribe, drafts, draftKey, draftOf, onNote } = await vite.ssrLoadModule("/src/lib/session.ts")
+const { diffLines, diffHunks } = await vite.ssrLoadModule("/src/lib/diff.ts")
 const { approvalKey } = await vite.ssrLoadModule("/src/lib/approval-keys.ts")
+const { timeline, nextTurn, known } = await vite.ssrLoadModule("/src/lib/timeline.ts")
 const { pasted, pickable } = await vite.ssrLoadModule("/src/lib/pictures.ts")
 const invoke = (cmd, args) => globalThis.__TAURI_INTERNALS__.invoke(cmd, args)
 await actions.init()
 
-const until = async (what, ok) => {
-  for (let i = 0; i < 500; i++) {
-    if (ok(getState())) return getState()
-    await new Promise((r) => setTimeout(r, 10))
+/** Looks at every change, since some states last only a moment, and now and then for what isn't in the state. */
+const until = (what, ok) => new Promise((resolve, reject) => {
+  const end = (f, v) => (off(), clearInterval(poll), clearTimeout(limit), f(v))
+  const look = () => {
+    try {
+      const s = getState()
+      if (ok(s)) end(resolve, s)
+    } catch (e) {
+      end(reject, e)
+    }
   }
-  assert.fail(`never happened: ${what}`)
-}
+  const off = subscribe(look), poll = setInterval(look, 10)
+  const limit = setTimeout(() => end(reject, new assert.AssertionError({ message: `never happened: ${what}` })), 5000)
+  look()
+})
 const calls = (s) => s.messages.flatMap((m) => m.parts).filter((p) => p.type === "tool-call")
 /** Records what the app asks the core, and holds the commands named in `held` until they are let go. */
 const watchCore = (...held) => {
@@ -53,6 +62,25 @@ test("a line diff keeps unchanged lines as context", () => {
   const a = "q w e r t y q w e".split(" "), b = "w e q r y t q e".split(" "), both = diffLines(a, b)
   assert.deepEqual(both.filter((l) => l.type !== "add").map((l) => l.text), a)
   assert.deepEqual(both.filter((l) => l.type !== "remove").map((l) => l.text), b)
+})
+
+test("a diff of two files shows the changes with a few lines around them", () => {
+  const a = Array.from({ length: 30 }, (_, i) => `line ${i + 1}`), b = a.toSpliced(1, 1, "two").toSpliced(20, 0, "new")
+  const [first, second, ...more] = diffHunks(a.join("\n") + "\n", b.join("\n"))
+  assert.equal(more.length, 0)
+  assert.deepEqual([first.oldStart, first.newStart, first.lines.map((l) => l.type[0]).join("")], [1, 1, "craccc"])
+  assert.deepEqual([second.oldStart, second.newStart, second.lines.map((l) => l.type[0]).join("")], [18, 18, "cccaccc"])
+  assert.deepEqual(diffHunks("same\n", "same"), [])
+})
+
+test("a proposed skill is added only as it was shown", async () => {
+  const p = (await actions.memoryPage()).proposals.find((p) => p.replaces.project)
+  await assert.rejects(async () => actions.acceptSkill({ ...p, text: "older" }, false), /changed since/)
+  await assert.rejects(async () => actions.acceptSkill({ ...p, replaces: { project: null, user: null } }, false), /changed since/)
+  const core = watchCore()
+  await actions.acceptSkill(p, false)
+  hook.before = undefined
+  assert.deepEqual(core.asked("curator_accept"), [{ name: p.name, user: false, text: p.text, old: p.replaces.project.text }])
 })
 
 test("typing never answers an approval", () => {
@@ -690,6 +718,87 @@ test("a plan waits in the background with its session's mode, and Stop leaves it
   const s = await until("stopped", (s) => !s.running)
   assert.deepEqual([s.review, s.mode, plans(s)[0].args.__status, answers(s)], [null, "plan", "stopped", [undefined]])
   actions.setMode("ask")
+})
+
+test("an approval under an open page isn't answered by keys pressed on the page", () => {
+  const read = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8")
+  assert.match(read("components/page.tsx"), /<section data-page /)
+  assert.match(read("hooks/use-approval-keys.ts"), /const COVERS = .*\[data-page\]/)
+})
+
+test("the timeline of a loaded session has every step in order, and only the times that are known", async () => {
+  await actions.open("past-marathon")
+  const { messages, cost } = getState(), steps = timeline(messages)
+  assert.ok(steps.length > 1900, `${steps.length} steps`)
+  const kinds = Object.groupBy(steps, (s) => s.kind)
+  assert.deepEqual([kinds.turn.length, kinds.note.length, kinds.asked.length], [60, 5, 15])
+  assert.deepEqual(kinds.asked.filter((s) => s.call.args.__asked === "deny").length, 7)
+  assert.ok(kinds.error.some((s) => /502/.test(s.text)), "a failed run is still there after the next message")
+  assert.ok(kinds.error.some((s) => s.call?.args.__status === "error"))
+  // The order is the thread's, which is what finding one's place in it goes by.
+  const at = steps.map((s) => messages.findIndex((m) => m.id === s.msg) * 1000 + (s.part ?? (s.kind === "error" ? 999 : 0)))
+  assert.deepEqual(at, at.toSorted((a, b) => a - b))
+
+  // The first message came after the session was made, the first change of each message at its checkpoint.
+  const first = known(steps, 0), change = steps.findIndex((s) => s.at)
+  assert.equal(first.at, undefined)
+  assert.ok(first.after && first.used === undefined)
+  assert.deepEqual([steps[change].kind, steps.filter((s) => s.at).length], ["edit", 60])
+  assert.ok(steps[change].at > first.after)
+  assert.deepEqual([known(steps, change + 1).at, known(steps, change + 1).after], [undefined, steps[change].at])
+  assert.ok(steps.every((s) => s.ms === undefined), "how long a step took isn't in the log")
+  const spent = steps.map((_, i) => known(steps, i).used?.cost ?? 0)
+  assert.deepEqual(spent, spent.toSorted((a, b) => a - b))
+  assert.ok(spent[1] > 0 && spent.at(-1) <= cost)
+
+  // Going back keeps what was used up to there.
+  actions.rewindTo(3)
+  const back = getState()
+  assert.deepEqual([back.cost, back.tokens], [timeline(back.messages).findLast((x) => x.used).used.cost, timeline(back.messages).findLast((x) => x.used).used.tokens])
+  assert.ok(back.cost > 0 && back.cost < cost)
+
+  const [a, b] = [nextTurn(steps, 0, 1), nextTurn(steps, 5, -1)]
+  assert.deepEqual([steps[a].text.slice(0, 10), b], ["Message 2:", 0])
+  assert.equal(nextTurn(steps, steps.length - 2, 1), steps.length - 1, "there is no later message, so to the end")
+})
+
+test("the timeline of a run marks what the user was asked, with times, and keeps the steps it had", async () => {
+  actions.reset()
+  assert.equal(await actions.send("please approve"), true)
+  await until("asked", (s) => s.permission)
+  assert.equal(timeline(getState().messages).at(-1).kind, "tool", "nothing is decided yet")
+  actions.decide("allow")
+  await until("asked again", (s) => s.permission?.arg === "npm run lint")
+  actions.decide("deny")
+  await until("asked for the issue", (s) => s.permission?.tool === "mcp__tracker__create_issue")
+  actions.stop()
+  const s = await until("stopped", (s) => !s.running)
+  const steps = timeline(s.messages)
+  assert.deepEqual(steps.map((x) => [x.kind, x.call?.args.__asked]), [["turn", undefined], ["asked", "allow"], ["asked", "deny"], ["tool", undefined]])
+  assert.ok(steps.every((x) => x.at > Date.now() - 60_000) && steps.slice(0, 3).every((x) => x.ms > 0))
+  assert.ok(steps[1].used.tokens > 18_000 && steps[2].used.cost > steps[1].used.cost)
+
+  // What isn't touched isn't built again: that is what keeps a long session quick while a run streams.
+  assert.equal(await actions.send("go on"), true)
+  await until("text", (x) => x.running && x.messages.at(-1).parts.length > 0)
+  const later = timeline(getState().messages)
+  assert.ok(steps.every((x, i) => x === later[i]))
+  await until("done", (x) => !x.running)
+
+  // A mode that allows an edit after a plan was approved isn't the user's answer to it.
+  actions.reset()
+  assert.equal(await actions.send("design it"), true)
+  await until("plan", (x) => x.review)
+  actions.reviewPlan({ mode: "accept-edits" })
+  const done = await until("done", (x) => !x.running)
+  assert.deepEqual(timeline(done.messages).map((x) => x.kind), ["turn", "tool", "asked", "edit"])
+  actions.setMode("ask")
+})
+
+test("keys pressed on the timeline don't answer an approval", () => {
+  const read = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8")
+  assert.match(read("components/timeline.tsx"), /<section\s+data-timeline\s/)
+  assert.match(read("hooks/use-approval-keys.ts"), /closest\?\.\("[^"]*\[data-timeline\]"\)/)
 })
 
 test("every command the app calls exists in the core", () => {

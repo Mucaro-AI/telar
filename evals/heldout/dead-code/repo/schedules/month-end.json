@@ -1,0 +1,7 @@
+{
+  "steps": [
+    {"task": "revenue"},
+    {"task": "settings"},
+    {"task": "hooks:on_call", "args": {"role": "engineer"}}
+  ]
+}

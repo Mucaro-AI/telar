@@ -2,9 +2,15 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
+  // The app holds the command line too: for the `telar` of the packages
+  // (packaging/linux/telar), and for the runs it starts in the background (`evolve.rs`),
+  // whose attempts are `telar run` in turn. First, since the arguments are then its own.
+  if std::env::var_os("TELAR_CLI").is_some() {
+    return telar::cli::main();
+  }
   // Phase 0 spike: the same binary doubles as a stand-in for `telar acp`,
   // so the shell can measure an out-of-process core over stdio JSON-RPC.
-  if std::env::args().any(|a| a == "--fake-acp-core") {
+  if std::env::args_os().any(|a| a == "--fake-acp-core") {
     return telar_lib::fake_core::run();
   }
   webkit_nvidia_guard();

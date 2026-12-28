@@ -1,0 +1,10 @@
+prompt = """`finder` prints the lines of files that contain a text. Add a setting that limits how many matching lines it handles per file:
+
+- `--max-count N` on the command line, `FINDER_MAX_COUNT` in the environment, and `max_count` in the settings file. Which one wins, how the option may be written and how a wrong value is reported must work as for the other settings that have a value.
+- The limit counts per file: after N matching lines the rest of that file is not looked at, and the next file starts again at 0.
+- 0 means no limit, and that is the default.
+- With `--count` the numbers that are printed never go above the limit.
+- `--context` still shows its lines around the matches that are printed: after the last one, the lines that follow it are shown too, even if they match.
+- It is listed in `--help`, and in the table of settings in the README."""
+check = "cargo test -q --offline --test hidden_max_count 2>&1"
+max_turns = 40

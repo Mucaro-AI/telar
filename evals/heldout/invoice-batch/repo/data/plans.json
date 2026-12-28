@@ -1,0 +1,11 @@
+{
+  "basic": {},
+  "partner": {
+    "surcharges": {"Express": 1500, "Weekend": 900},
+    "footer": ["Partner price list 2026 applies."]
+  },
+  "nonprofit": {
+    "tax_percent": 9,
+    "reminder": {"after_days": 30}
+  }
+}

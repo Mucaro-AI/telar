@@ -1,0 +1,9 @@
+{
+  "steps": [
+    {"task": "stock-value"},
+    {"task": "best-customers", "args": {"top": 2}, "after": "first"},
+    {"task": "revenue", "args": {"country": "DE"}},
+    {"task": "price-list", "args": {"prefix": "C"}, "format": "list"},
+    {"task": "data-size", "args": {"pattern": "*.csv"}, "format": "size"}
+  ]
+}

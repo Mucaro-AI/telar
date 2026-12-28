@@ -11,13 +11,17 @@
 //   refused), die (the session ends before it reads the prompt), blind (with
 //   images: the model can't see them); anything else reads,
 //   searches and runs commands, one of which fails.
-// The sessions in the sidebar cover 40 turns, a slow load, a load that fails once, a run
+// The sessions in the sidebar cover 40 turns, 2,000 steps with the times a loaded session has, a slow load, a load that fails once, a run
 // that was cut off and one that ended in an error. `&speed=5` plays everything faster.
+
+import type { EvolvePage, EvolveRun } from "@/lib/session"
 
 type Ev = { type: string; [k: string]: unknown }
 type Sink = { onmessage: (line: string) => void }
 
 const speed = Number(new URLSearchParams(location.search).get("speed")) || 1
+/** `?fake&bare`: a new setup, to see what the pages say while there is nothing in them. */
+const bare = new URLSearchParams(location.search).has("bare")
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms / speed))
 const CWD = "/home/dev/loom"
 const MODEL = "fake/weaver"
@@ -119,6 +123,7 @@ class Live {
     this.emit({ type: "permission_request", seq: ++this.seq, tool, arg, reason: "ask mode", rule })
     const { kind } = await answer
     this.emit({ type: "status", state: "working" })
+    this.emit({ type: "permission", tool, arg, decision: kind === "deny" ? "deny" : "allow", reason: "ask mode" })
     return kind !== "deny"
   }
   async run(prompt: string, images: { file: string }[] = []) {
@@ -284,6 +289,7 @@ class Live {
       }
       const e = call("edit", { path: "src/parser.rs", old_string: OLD, new_string: NEW })
       await this.say("Carrying it out.", [e])
+      this.emit({ type: "permission", tool: "edit", arg: "src/parser.rs", decision: "allow", reason: "accept-edits mode" }) // by the mode, not by the user
       await this.result(e, "Edited src/parser.rs (1 replacement, near line 41)")
       await this.say("The plan is done.")
     } else if (p.includes("plan")) {
@@ -354,6 +360,39 @@ function turn(i: number): Ev[] {
     usage(), done(),
   ]
 }
+/** A day of work: 60 messages and about 2,000 steps of every kind. As in the core, only what is
+ *  known has a time: the first message, and the checkpoint before a message's first change. */
+function marathon(): Ev[] {
+  const evs: Ev[] = []
+  let clock = Date.now() - 2 * 86_400_000
+  const result = (c: { id: string; name: string }, content: string, ok = true) => evs.push({ type: "tool_result", id: c.id, name: c.name, ok, content })
+  const reply = (text: string, ...calls: ReturnType<typeof call>[]) => evs.push({ type: "assistant", text, calls }, { type: "usage", input: 20_000 + evs.length * 10, cached: 15_000, output: 300, cost: 0.004 })
+  for (let i = 1; i <= 60; i++) {
+    evs.push({ type: "status", state: "working" }, { type: "user", text: `Message ${i}: rework part ${i} of the parser, and keep the tests green`, ...(i === 1 ? { after: clock } : {}) })
+    for (let j = 1; j <= 11; j++) {
+      clock += 20_000
+      const path = `src/part_${i}/rule_${j}.rs`
+      const look = [call("read", { path }), call("grep", { pattern: `rule_${j}` })]
+      reply(j % 4 === 1 ? `On to rule ${j}.` : "", ...look)
+      result(look[0], OLD)
+      result(look[1], `${path}:1: rule_${j}`)
+      const last = j % 3 ? call("edit", { path, old_string: OLD, new_string: NEW }) : call("bash", { command: `cargo test part_${i}::rule_${j}` })
+      reply("", last)
+      if (j === 3 && i % 4 === 0) evs.push({ type: "status", state: "blocked_permission" }, { type: "status", state: "working" }, { type: "permission", tool: "bash", arg: "", decision: i % 8 ? "allow" : "deny", reason: "ask mode" })
+      if (j === 1) evs.push({ type: "checkpoint", turn: i, commit: "", at: clock })
+      if (j === 3 && i % 8 === 0) result(last, "Permission denied (ask mode). Do not retry this call unchanged.", false)
+      else result(last, j % 3 ? `Edited ${path} (1 replacement, near line ${j})` : TEST_OUTPUT.slice(-200), j !== 6 || i % 3 > 0)
+    }
+    if (i % 12 === 0) evs.push({ type: "compact", kind: "summary", upto: evs.length, before: 150_000, after: 22_000, cost: 0.01, summary: PROSE })
+    if (i === 31) evs.push({ type: "error", message: "openrouter: 502 Bad Gateway: upstream connect error" })
+    else {
+      reply(PROSE)
+      evs.push(done())
+    }
+    clock += 600_000
+  }
+  return evs
+}
 const open = call("bash", { command: "cargo build --release" })
 const history: Record<string, { title: string; events: Ev[] }> = {
   "past-long": { title: "Forty turns on the parser", events: Array.from({ length: 40 }, (_, i) => turn(i + 1)).flat() },
@@ -362,6 +401,7 @@ const history: Record<string, { title: string; events: Ev[] }> = {
   "past-cut": { title: "Cut off while building", events: [{ type: "user", text: "Build a release" }, { type: "assistant", text: "Building.", calls: [open] }] },
   "past-error": { title: "Ended in an error", events: [{ type: "user", text: "Explain the lexer" }, { type: "error", message: "anthropic: 529 Overloaded" }] },
   "past-short": { title: "One short turn", events: turn(3) },
+  "past-marathon": { title: "Two thousand steps", events: marathon() },
 }
 let brokenOnce = false
 const live = new Map<string, Live>()
@@ -442,6 +482,41 @@ const usageReport = (days: number) => {
 const changed = (path: string, status: string, added: number, removed: number, more = {}) => ({ path, from: null, status, untracked: status === "added", staged: false, conflict: false, kept: false, added, removed, binary: false, large: false, secret: false, ...more })
 let changes = [changed("src/parser.rs", "modified", 14, 3), changed("src/lexer.rs", "renamed", 1, 1, { from: "src/scan.rs" }), changed("tests/comma.rs", "added", 22, 0), changed("notes/old.md", "deleted", 0, 40), changed(".env.local", "added", 2, 0, { secret: true })]
 let ahead = 1
+
+const SKILLS = [
+  ["weave-tests", "Writes a table of cases before the test, and runs only the file it changed"], ["grammar", "How the grammar file is laid out, and which rules depend on each other"], ["bench", "Compares two builds with the bench folder and says whether the difference is real"],
+  ["errors", "The wording of parser errors: what was found, what was expected, where"], ["fuzz", "Starts the fuzzer on one rule and turns a crash into a test"], ["docs-style", "House style for the manual"], ["release-check", "What to look at before a release"],
+  ["profile", "Records a flame graph and reads it"], ["unicode", "Rules for identifiers outside ASCII"], ["snapshots", "When to accept a changed snapshot, and when it is a bug"], ["ffi", "The C interface and what must not change in it"],
+].map(([name, description]) => ({ name, description, skill: true }))
+const tree = (id: string, model: string, task: string, arena: string | null, files: number, added: number, removed: number) => ({ worktree: { id, repo: CWD, path: `/home/dev/.local/share/telar/worktrees/${id}`, branch: `telar/${id}`, base: "main", cwd: CWD, model, task, arena }, stat: { files, added, removed } })
+let left = [
+  tree("a1", MODEL, "Make the lexer accept underscores in numbers", "arena-1", 3, 41, 6),
+  tree("a2", "fake/shuttle", "Make the lexer accept underscores in numbers", "arena-1", 5, 118, 37),
+  tree("w1", MODEL, "Split the parser module into one file for each kind of statement", null, 9, 320, 288),
+]
+const proposal = (name: string, description: string, instructions: string, like: { name: string; path: string; same_name: boolean } | null = null, project: { path: string; text: string } | null = null) =>
+  ({ name, description, project: CWD, instructions, text: `---\nname: ${name}\ndescription: ${description}\n---\n\n${instructions}\n`, like, replaces: { project, user: null } })
+/** Skills archived from the Skills & hooks page. */
+let archived: string[] = []
+const memory = {
+  project: { path: "", entries: ["Tests run with `just test`; `cargo test` alone misses the grammar fixtures.", "Error messages never end with a full stop."] },
+  user: { path: "", entries: ["Prefers small commits with the reason in the body, not only what changed."] },
+  limit: 3000,
+  proposals: [
+    proposal("regenerate-grammar", "Rebuild the grammar tables and fix the snapshots that change with them", "1. Run `just grammar`.\n2. Run `just test` and read each changed snapshot.\n3. Accept a snapshot only when the change comes from the grammar.", { name: "snapshots", path: `${CWD}/.telar/skills/snapshots`, same_name: false }),
+    proposal("release-check", "What to look at before a release, and in which order", "1. Run `just test`.\n2. Read the changelog against `git log`.\n3. Build with `just release --dry-run`.\n4. Look at the size of the binary.\n5. Open the manual from the build and click through the first page.", { name: "release-check", path: `${CWD}/.telar/skills/release-check`, same_name: true }, {
+      path: `${CWD}/.telar/skills/release-check`,
+      text: "---\nname: release-check\ndescription: What to look at before a release\n---\n\n1. Run `just test`.\n2. Read the changelog.\n3. Build with `just release --dry-run`.\n4. Look at the size of the binary.\n",
+    }),
+    proposal("time-the-parser", "Measure a parser change on the large fixture", "1. Run `just bench large`.\n2. Compare with the numbers in `bench/last.json`."),
+  ],
+  recipes: [
+    { name: "changelog", description: "Write the changelog since the last tag", params: { version: "", tone: "plain" }, model: MODEL, project: true, ok: true },
+    { name: "triage", description: "Read new issues and suggest labels", params: {}, model: null, project: false, ok: true },
+    { name: "broken", description: "unknown key `modle` at line 3", params: {}, model: null, project: false, ok: false },
+  ],
+  schedules: [{ name: "weekly", at: "Fri 16:00", recipe: "changelog", cwd: CWD, next: "Fri 2 Jan 16:00", max_cost: 0.25 }],
+}
 
 const commands: Record<string, (a: Record<string, never>) => unknown> = {
   list_projects: () => [CWD, ...EVERY],
@@ -611,11 +686,102 @@ const commands: Record<string, (a: Record<string, never>) => unknown> = {
   },
   last_request: () => "{}",
   context_parts: () => ({ system: 4000, memory: 1200, tools: 9000, history: 30_000 }),
-  harness: () => ({ commands: [{ name: "explain", description: "Explain a file" }], hooks: [], agents: [], mcp: [{ name: "tracker", source: "/home/dev/loom/.mcp.json", signed_in: false }, { name: "wiki", source: "/home/dev/.config/telar/mcp.json", signed_in: signedIn }], plugins: PLUGINS.map((p) => ({ ...p, on: user.plugins.enabled.includes(p.claude) })), sources: [], trusted }),
+  harness: () => ({
+    commands: bare ? [] : [{ name: "explain", description: "Explain a file" }, { name: "release", description: "Bump the version, write the changelog and tag the commit" }, ...SKILLS.filter((s) => !archived.includes(s.name))],
+    hooks: bare ? [] : [{ event: "PreToolUse", matcher: "Bash", command: "./scripts/check-command.sh" }, { event: "PostToolUse", matcher: "Edit|Write", command: "just fmt" }],
+    agents: bare ? [] : [{ name: "reviewer", description: "Reads a diff and reports only what is wrong with it" }],
+    mcp: bare ? [] : [{ name: "tracker", source: "/home/dev/loom/.mcp.json", signed_in: false }, { name: "wiki", source: "/home/dev/.config/telar/mcp.json", signed_in: signedIn }],
+    plugins: bare ? [] : PLUGINS.map((p) => ({ ...p, on: user.plugins.enabled.includes(p.claude) })),
+    sources: [],
+    trusted,
+  }),
   project_files: () => FILES,
   pick_folder: () => "/home/dev/other",
-  list_worktrees: () => [],
-  memory_page: () => ({ project: { path: "", entries: [] }, user: { path: "", entries: [] }, limit: 2000, proposals: [], recipes: [], schedules: [] }),
+  list_worktrees: () => (bare ? [] : left),
+  worktree_close: ({ id, apply }) => {
+    const w = left.find((x) => x.worktree.id === id)
+    left = left.filter((x) => x !== w)
+    return apply ? w?.stat : null
+  },
+  memory_page: () => (bare ? { ...memory, project: { path: "", entries: [] }, user: { path: "", entries: [] }, proposals: [], recipes: [], schedules: [] } : memory),
+  memory_remove: ({ scope, entry }) => {
+    const m = memory[scope as "project" | "user"]
+    m.entries = m.entries.filter((e) => e !== entry)
+  },
+  curator_accept: ({ name, user, text, old }) => {
+    const p = memory.proposals.find((p) => p.name === name)
+    if (p?.text !== text || (p?.replaces[user ? "user" : "project"]?.text ?? null) !== old) throw `${name} changed since you read it; look at it again`
+    memory.proposals = memory.proposals.filter((p) => p.name !== name)
+  },
+  // Slow, as with thousands of session logs.
+  curator_check: async () => {
+    await wait(900)
+    const at = (name: string, folder: string, movable: boolean) => ({ name, path: `${folder}/skills/${name}`, movable })
+    const ago = (days: number) => Date.now() - days * 86_400_000
+    if (bare) return { days: 60, sessions: 3, since: ago(12), covered: false, stale: [], alike: [] }
+    return {
+      days: 60, sessions: 214, since: ago(190), covered: true,
+      stale: [{ ...at("unicode", "/home/dev/.config/telar", true), tokens: 58, last: ago(97) }, { ...at("ffi", `${CWD}/.telar`, true), tokens: 41, last: null }, { ...at("docs-style", "/home/dev/.claude", false), tokens: 33, last: ago(71) }],
+      alike: [[at("bench", `${CWD}/.telar`, true), at("profile", "/home/dev/.claude", false)]],
+    }
+  },
+  curator_archive: ({ name }) => void archived.push(name),
+  curator_restore: ({ name }) => void (archived = archived.filter((x) => x !== name)),
+  curator_reject: ({ name }) => void (memory.proposals = memory.proposals.filter((p) => p.name !== name)),
+  evolve_state: () => {
+    const on = evolve.runs[0]
+    if (on?.running && ++on.run.done >= on.run.of) {
+      on.running = false
+      on.run.step = "finished"
+    }
+    return { ...evolve, runs: bare ? [] : evolve.runs, tasks: bare ? [] : evolve.tasks, sandbox: null }
+  },
+  evolve_changes: () => [
+    ["guardrails.md", "Don't guess commands.\nAsk before you delete.\n", "Don't guess commands.\nAfter an edit, run the narrowest test that covers it, not the whole suite.\nAsk before you delete.\n"],
+    ["skills/find-cause/SKILL.md", "", "---\ndescription: When a test fails and the cause isn't in the test's own file\n---\nRead the assertion first, then the function it calls. Follow the value back to where it is made.\n"],
+  ],
+  evolve_start: ({ start }) => void evolve.runs.unshift({ run: { ...EVOLVE_RUN, ...(start as object), id: `run${evolve.runs.length}`, trees: [EVOLVE_RUN.trees[0]], best: 0, verdicts: [], step: "baseline", spent: 0, done: 0, of: 12 }, running: true, better: null, in_use: false }),
+  evolve_stop: () => void Object.assign(evolve.runs[0], { running: false }),
+  evolve_apply: ({ id }) => {
+    evolve.applied = { "guardrails.md": "After an edit, run the narrowest test that covers it, not the whole suite.\n" }
+    evolve.can_undo = true
+    evolve.runs.forEach((r) => (r.in_use = r.run.id === id))
+  },
+  evolve_undo: () => {
+    evolve.applied = {}
+    evolve.can_undo = false
+    evolve.runs.forEach((r) => (r.in_use = false))
+  },
+  evolve_task: ({ check }) => void evolve.tasks.push({ name: "fix-the-failing-tests", prompt: "Fix the failing tests", check }),
+  evolve_task_remove: ({ name }) => void (evolve.tasks = evolve.tasks.filter((x) => x.name !== name)),
+  schedule_run: () => {},
+  schedule_remove: ({ name }) => void (memory.schedules = memory.schedules.filter((x) => x.name !== name)),
+}
+
+const versus = (before: [number, number], after: [number, number], cost: number, cost_p: number) => ({ before, after, success: after[0] / after[1] - before[0] / before[1], success_p: 0.4, cost, cost_p })
+const EVOLVE_RUN: EvolveRun = {
+  id: "9f3c", started: 1767000000, tasks: "/home/dev/.local/share/telar/evolve/tasks", holdout: null, model: "openrouter/mistralai/devstral-2512", editor: "openrouter/mistralai/devstral-2512",
+  search: ["a", "b", "c"], held: ["d", "e", "f"], rounds: 2, runs: 2, finals: 3, budget: 2, spent: 0.84, best: 2, step: "finished", done: 18, of: 18, error: null,
+  trees: [
+    { why: "", versus: null, kept: true },
+    { why: "It read whole files to find one function. It should search first and read only that part.", versus: versus([4, 6], [3, 6], 0.93, 0.4), kept: false },
+    { why: "It ran the whole test suite after every edit. Now it runs the narrowest test that covers the change.", versus: versus([4, 6], [5, 6], 0.76, 0.03), kept: true },
+  ],
+  verdicts: [{ tree: 2, versus: versus([6, 9], [7, 9], 0.78, 0.011), chance: 0.05, better: true }],
+}
+const evolve: { runs: EvolvePage["runs"]; tasks: EvolvePage["tasks"]; applied: Record<string, string>; can_undo: boolean } = {
+  runs: [
+    { run: EVOLVE_RUN, running: false, better: true, in_use: false },
+    { run: { ...EVOLVE_RUN, id: "77aa", started: 1766500000, step: "probe", best: 0, verdicts: [], trees: EVOLVE_RUN.trees.slice(0, 2), spent: 1, budget: 1, error: "the budget of $1.00 is spent. It can go on from here with a higher one" }, running: false, better: null, in_use: false },
+  ],
+  tasks: [
+    { name: "trailing-commas-in-calls", prompt: "The parser rejects a trailing comma in a call. Make it accept one and add a test.", check: "cargo test -q commas" },
+    { name: "repl-history", prompt: "Keep the last 100 lines of the REPL between runs, in the data folder.", check: "cargo test -q history" },
+    { name: "faster-lexer", prompt: "Lexing big files is slow. Find out why and fix it.", check: "./bench.sh 200" },
+    { name: "error-spans", prompt: "Errors should point at the token, not the line.", check: "cargo test -q spans" },
+  ],
+  applied: {},
+  can_undo: false,
 }
 
 /** For tests: called before each command, which waits for what it returns. */

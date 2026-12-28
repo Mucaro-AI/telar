@@ -1,0 +1,291 @@
+{
+  "defaults": {
+    "timeout_s": 5.0,
+    "retries": 2,
+    "pause_s": 0.25,
+    "pause_factor": 2,
+    "max_pause_s": 4.0
+  },
+  "profiles": {
+    "interactive": {
+      "timeout_s": 2.0,
+      "retries": 1
+    },
+    "batch": {
+      "timeout_s": 30.0,
+      "retries": 5,
+      "pause_s": 2.0
+    },
+    "critical": {
+      "timeout_s": 4.0,
+      "retries": 3,
+      "max_pause_s": 2.5
+    },
+    "bookkeeping": {
+      "extends": "critical",
+      "pause_factor": 3
+    },
+    "external": {
+      "extends": "interactive",
+      "timeout_s": 10.0,
+      "pause_s": 1.0
+    }
+  },
+  "services": {
+    "addresses": {
+      "url": "http://addresses.internal:8100",
+      "profile": "batch",
+      "owner": "money",
+      "timeout_s": 20.0,
+      "alerts": []
+    },
+    "audit": {
+      "url": "http://audit.internal:8101",
+      "profile": "external",
+      "owner": "core",
+      "alerts": [
+        "#ops",
+        "#money"
+      ]
+    },
+    "audit-search": {
+      "url": "http://audit-search.internal:8102",
+      "profile": "batch",
+      "owner": "money",
+      "alerts": [
+        "#ops",
+        "#money"
+      ]
+    },
+    "branches": {
+      "url": "http://branches.internal:8103",
+      "profile": "bookkeeping",
+      "owner": "platform",
+      "retries": 4,
+      "alerts": []
+    },
+    "card-images": {
+      "url": "http://card-images.internal:8104",
+      "profile": "external",
+      "owner": "platform",
+      "alerts": []
+    },
+    "cards": {
+      "url": "http://cards.internal:8105",
+      "profile": "batch",
+      "owner": "core",
+      "timeout_s": 1.5,
+      "alerts": [
+        "#ops"
+      ]
+    },
+    "chat": {
+      "url": "http://chat.internal:8106",
+      "profile": "bookkeeping",
+      "owner": "platform",
+      "alerts": [
+        "#ops"
+      ]
+    },
+    "consent": {
+      "url": "http://consent.internal:8107",
+      "profile": "external",
+      "owner": "platform",
+      "retries": 1,
+      "alerts": []
+    },
+    "disputes": {
+      "url": "http://disputes.internal:8108",
+      "profile": "interactive",
+      "owner": "money",
+      "retries": 4,
+      "alerts": [
+        "#ops"
+      ]
+    },
+    "documents": {
+      "url": "http://documents.internal:8109",
+      "profile": "critical",
+      "owner": "platform",
+      "alerts": [
+        "#ops"
+      ]
+    },
+    "flags": {
+      "url": "http://flags.internal:8110",
+      "profile": "external",
+      "owner": "platform",
+      "alerts": [
+        "#ops",
+        "#money"
+      ]
+    },
+    "fraud": {
+      "url": "http://fraud.internal:8111",
+      "profile": "interactive",
+      "owner": "growth",
+      "alerts": []
+    },
+    "holidays": {
+      "url": "http://holidays.internal:8112",
+      "profile": "critical",
+      "owner": "core",
+      "retries": 4,
+      "alerts": [
+        "#ops"
+      ]
+    },
+    "identity": {
+      "url": "http://identity.internal:8113",
+      "profile": "critical",
+      "owner": "core",
+      "timeout_s": 20.0,
+      "retries": 0,
+      "alerts": [
+        "#ops"
+      ]
+    },
+    "invoices": {
+      "url": "http://invoices.internal:8114",
+      "profile": "batch",
+      "owner": "core",
+      "timeout_s": 20.0,
+      "alerts": []
+    },
+    "ledger": {
+      "url": "http://ledger.internal:8117",
+      "profile": "bookkeeping",
+      "owner": "money",
+      "pause_s": 0.4,
+      "alerts": [
+        "#ops",
+        "#money"
+      ]
+    },
+    "ledger-archive": {
+      "url": "http://ledger-archive.internal:8116",
+      "profile": "external",
+      "owner": "money",
+      "alerts": []
+    },
+    "ledger-export": {
+      "url": "http://ledger-export.internal:8117",
+      "profile": "interactive",
+      "owner": "core",
+      "alerts": [
+        "#ops"
+      ]
+    },
+    "limits": {
+      "url": "http://limits.internal:8118",
+      "profile": "external",
+      "owner": "growth",
+      "timeout_s": 1.5,
+      "alerts": [
+        "#ops"
+      ]
+    },
+    "mail": {
+      "url": "http://mail.internal:8119",
+      "profile": "critical",
+      "owner": "growth",
+      "alerts": [
+        "#ops"
+      ]
+    },
+    "onboarding": {
+      "url": "http://onboarding.internal:8120",
+      "profile": "bookkeeping",
+      "owner": "platform",
+      "alerts": [
+        "#ops",
+        "#money"
+      ]
+    },
+    "partners": {
+      "url": "http://partners.internal:8121",
+      "profile": "external",
+      "owner": "core",
+      "alerts": [
+        "#ops",
+        "#money"
+      ]
+    },
+    "payouts": {
+      "url": "http://payouts.internal:8122",
+      "profile": "critical",
+      "owner": "platform",
+      "alerts": [
+        "#ops"
+      ]
+    },
+    "push": {
+      "url": "http://push.internal:8123",
+      "profile": "bookkeeping",
+      "owner": "growth",
+      "alerts": []
+    },
+    "quotes": {
+      "url": "http://quotes.internal:8124",
+      "profile": "bookkeeping",
+      "owner": "growth",
+      "timeout_s": 3.0,
+      "retries": 4,
+      "alerts": [
+        "#ops"
+      ]
+    },
+    "rates": {
+      "url": "http://rates.internal:8125",
+      "profile": "bookkeeping",
+      "owner": "growth",
+      "alerts": [
+        "#ops",
+        "#money"
+      ]
+    },
+    "scans": {
+      "url": "http://scans.internal:8126",
+      "profile": "critical",
+      "owner": "platform",
+      "timeout_s": 1.5,
+      "alerts": []
+    },
+    "search": {
+      "url": "http://search.internal:8127",
+      "profile": "critical",
+      "owner": "growth",
+      "retries": 4,
+      "alerts": [
+        "#ops"
+      ]
+    },
+    "signatures": {
+      "url": "http://signatures.internal:8128",
+      "profile": "batch",
+      "owner": "growth",
+      "timeout_s": 8.0,
+      "alerts": [
+        "#ops"
+      ]
+    },
+    "sms": {
+      "url": "http://sms.internal:8129",
+      "profile": "critical",
+      "owner": "platform",
+      "timeout_s": 1.5,
+      "alerts": [
+        "#ops",
+        "#money"
+      ]
+    },
+    "users": {
+      "url": "http://users.internal:8130",
+      "profile": "batch",
+      "owner": "growth",
+      "alerts": [
+        "#ops"
+      ]
+    }
+  }
+}

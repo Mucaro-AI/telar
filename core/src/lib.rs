@@ -8,16 +8,22 @@ pub fn off(feature: &str) -> bool {
     std::env::var("TELAR_OFF").is_ok_and(|v| v.split(',').any(|f| f.trim() == feature))
 }
 
+// The command line names the library as other programs do.
+extern crate self as telar;
+
 pub mod acp;
 pub mod acp_server;
 pub mod agent;
 pub mod catalog;
 pub mod checkpoint;
+pub mod cli;
 pub mod compact;
 pub mod connect;
 pub mod context;
 pub mod creds;
+pub mod curator;
 pub mod eval;
+pub mod evolve;
 pub mod git;
 pub mod history;
 pub mod image;

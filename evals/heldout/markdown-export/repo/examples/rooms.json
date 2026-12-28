@@ -1,0 +1,12 @@
+{
+  "name": "rooms",
+  "columns": [
+    { "key": "room", "title": "Room", "type": "text" },
+    { "key": "seats", "title": "Seats", "type": "number" },
+    { "key": "notes", "title": "Notes", "type": "text" }
+  ],
+  "rows": [
+    { "room": "Attic", "seats": 6, "notes": "mind the \"low\" beam" },
+    { "room": "Cellar", "seats": 0 }
+  ]
+}

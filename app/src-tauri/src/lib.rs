@@ -1,5 +1,6 @@
 pub mod bridge;
 pub mod changes;
+mod evolve;
 pub mod fake_core;
 pub mod rewind;
 pub mod sessions;
@@ -201,6 +202,17 @@ pub fn run() {
       bridge::memory_remove,
       bridge::curator_accept,
       bridge::curator_reject,
+      bridge::curator_check,
+      bridge::curator_archive,
+      bridge::curator_restore,
+      evolve::evolve_state,
+      evolve::evolve_changes,
+      evolve::evolve_start,
+      evolve::evolve_stop,
+      evolve::evolve_apply,
+      evolve::evolve_undo,
+      evolve::evolve_task,
+      evolve::evolve_task_remove,
       bridge::recipe_prompt,
       bridge::schedule_remove,
       bridge::schedule_run,

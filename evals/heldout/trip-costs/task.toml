@@ -1,0 +1,18 @@
+prompt = """Add a command `balances` to this tool: `node trip.js balances` prints who is owed money and who owes, one line per person as `<name> <amount>`, sorted by name.
+
+- Every expense is shared equally by the people in its `for` list. An expense without `for` is shared by everybody in the trip's `people`.
+- A person's balance is what they paid minus their shares. Amounts are printed like the tool's other amounts, with a minus sign in front if negative.
+- Shares are whole cents. What can't be split evenly is paid by the person who paid the expense: 10.00 for three people makes 3.33 for each, and the cent that is left is the payer's, even if the payer is not in the `for` list.
+- Everybody in `people` is listed, also with 0.00."""
+followups = [
+  """Two changes.
+
+First, we changed our mind about the cents that are left over: they no longer go to the payer. They are handed out one cent each, in alphabetical order, to the people who share the expense, until they are gone. So 10.00 for ana, bo and chen is 3.34, 3.33 and 3.33, whoever paid.
+
+Second, not everybody takes an equal part. In the trip file, `for` can now also be an object with whole-number weights, like `"for": {"ana": 2, "bo": 1}`: ana takes two thirds and bo one. Everybody first gets their part rounded down to a whole cent, and what is left over is handed out as above. Someone with weight 0 takes no part and gets no leftover cent. The `list` command shows such an expense as `ana x2, bo`: a weight of 1 is not shown and people with weight 0 are left out.""",
+  """Now add `node trip.js settle`, which prints the payments that bring everybody to zero, one per line, as `<from> pays <to> <amount>`. Each time, the person who owes the most pays the person who is owed the most, as much as possible (the smaller of the two amounts); between equal amounts, the name that comes first in the alphabet goes first. If nobody owes anything it prints `all settled`.
+
+And `balances` should from now on leave out the people whose balance is 0.00. If that leaves nobody, it prints `all settled` too.""",
+]
+check = "node --test test/hidden_trip.test.js"
+max_turns = 30

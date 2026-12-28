@@ -1,0 +1,5 @@
+prompt = """Add a Markdown export to this project: format name `markdown`, file extension `.md`, content type `text/markdown; charset=utf-8`. It has to work everywhere the existing formats work, and treat the data the way they do.
+
+The output is a GitHub-style table: a header row with the column titles, a separator row, then one row per record, each written like `| Ana | 12.50 |`, and at the end the totals row that the CSV and HTML exports have too. In the separator row, number and money columns are right-aligned (`---:`) and all others are plain (`---`). Inside a cell or a title, `|` is written as `\\|` and a line break as `<br>`. If the table has a caption, it comes first as bold text (`**Caption**`) followed by an empty line."""
+check = "node --test test/hidden_markdown.test.js"
+max_turns = 30

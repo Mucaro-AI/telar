@@ -102,7 +102,14 @@ const PROMPT_FILES: [(&str, &str); 4] =
     [("system.append.md", "Additional instructions"), ("guardrails.md", "Guardrails"), ("tools.md", "Tool guidance"), ("memory.md", "Memory")];
 
 pub fn load(project: &Path, trusted: bool) -> Tree {
-    let user = if crate::off("user") { vec![] } else { vec![home().join(".claude"), config_home()] };
+    let mut user = if crate::off("user") { vec![] } else { vec![home().join(".claude"), config_home()] };
+    // A harness tree to try out, for evals (`telar eval --tree`). It counts as the user's own,
+    // and stands in for the improvement in use, since the next one is made from that.
+    match std::env::var_os("TELAR_TREE").filter(|t| !t.is_empty()) {
+        Some(t) => user.push(t.into()),
+        None if crate::off("user") => {}
+        None => user.push(crate::evolve::applied()),
+    }
     load_scopes(&user, &crate::plugin::all(project, trusted), project, trusted)
 }
 
@@ -192,6 +199,7 @@ fn server_text(spec: &Value) -> String {
 pub(crate) fn load_scopes(user: &[PathBuf], plugins: &[crate::plugin::Plugin], project: &Path, trusted: bool) -> Tree {
     let mut t = Tree::default();
     let (mut skills, mut commands, mut agents) = (BTreeMap::new(), BTreeMap::new(), BTreeMap::new());
+    let evolved = crate::evolve::applied();
     let mut proj = vec![project.join(".claude"), project.join(".agents"), project.join(".telar")];
     proj.retain(|d| !user.contains(d)); // in the home folder, the user's own are not a project's
     let scopes = user.iter().map(|d| (d.clone(), None)).chain(plugins.iter().map(|p| (p.root.clone(), Some(p)))).chain(proj.iter().map(|d| (d.clone(), None)));
@@ -213,8 +221,14 @@ pub(crate) fn load_scopes(user: &[PathBuf], plugins: &[crate::plugin::Plugin], p
                 None => found.extend(read_skills(&p, project)),
             }
         }
+        // The improvement in use adds; it was measured without the user's own, so it can't
+        // tell that it would replace one of them.
+        let adds = *dir == evolved;
         for mut s in found {
             s.name = named(&s.name);
+            if adds && skills.contains_key(&s.name) {
+                continue;
+            }
             if off {
                 s.description.clear();
             }
@@ -238,6 +252,9 @@ pub(crate) fn load_scopes(user: &[PathBuf], plugins: &[crate::plugin::Plugin], p
         }
         for mut a in folders("agents").filter(|_| !off).flat_map(|d| read_agents(&d, project)) {
             a.name = named(&a.name);
+            if adds && agents.contains_key(&a.name) {
+                continue;
+            }
             if is_project && !trusted {
                 // Another program, which may run the project's own hooks and servers.
                 a.model = a.model.filter(|m| !m.starts_with("acp/"));
@@ -269,8 +286,8 @@ pub(crate) fn load_scopes(user: &[PathBuf], plugins: &[crate::plugin::Plugin], p
                 }
             }
         }
-        // Telar's own prompt files; `.claude/` has no equivalents.
-        if dir.ends_with(".telar") || dir.ends_with("telar") {
+        // Telar's own prompt files; `.claude/` and `.agents/` have no equivalents.
+        if !dir.ends_with(".claude") && !dir.ends_with(".agents") {
             if let Some(s) = read_text(project, &dir.join("system.md")) {
                 t.system = Some(s.trim().to_string());
                 t.sources.push(dir.join("system.md").display().to_string());

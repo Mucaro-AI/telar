@@ -206,6 +206,11 @@ pub fn new_id() -> String {
     format!("{:x}{:04x}", t.as_millis(), (t.subsec_nanos() ^ std::process::id()) & 0xffff)
 }
 
+/// When the session `id` was made, in milliseconds since 1970: its id begins with that.
+pub fn made(id: &str) -> Option<i64> {
+    i64::from_str_radix(id.get(..id.len().checked_sub(4)?)?, 16).ok()
+}
+
 /// Creates a folder of Telar's data that only the user may look into: it holds conversations
 /// and copies of project files.
 pub(crate) fn private(dir: &Path) -> std::io::Result<()> {

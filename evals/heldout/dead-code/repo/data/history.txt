@@ -1,0 +1,4 @@
+2026-03-01 nightly ok 184s
+2026-03-02 nightly failed 12s
+2026-03-02 weekly ok 344s
+2026-03-03 nightly ok 190s

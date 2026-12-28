@@ -770,6 +770,9 @@ impl Workspace {
         };
         cmd.current_dir(&self.root).stdin(std::process::Stdio::null());
         cmd.env_clear().envs(std::env::vars().filter(|(k, _)| !secret(k)));
+        // It turns the app into the command line (the packages' `telar`), which is not for an
+        // app that the agent starts, such as Telar itself while it is worked on.
+        cmd.env_remove("TELAR_CLI");
         cmd.env("TELAR", "1").env("GIT_TERMINAL_PROMPT", "0").env("PAGER", "cat");
         #[cfg(unix)]
         std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
@@ -899,13 +902,13 @@ mod tests {
         let (proj, grader) = (base.path().join("work/proj"), base.path().join("hidden"));
         std::fs::create_dir_all(&proj).unwrap();
         std::fs::create_dir_all(&grader).unwrap();
-        std::fs::write(grader.join("answer.txt"), "42").unwrap();
+        std::fs::write(grader.join("answer.txt"), "the answer").unwrap();
         std::fs::write(proj.join("task.txt"), "do it").unwrap();
         let mut ws = Workspace::new(&proj).unwrap();
         ws.sandbox = Some(Sandbox { hidden: vec![base.path().into()], ..Default::default() });
         let o = ws.exec(&format!("cat task.txt; ls {} ; cat {}/answer.txt", base.path().display(), grader.display()), Duration::from_secs(20)).await.unwrap();
         // Only the path down to the project is left in the hidden folder.
-        assert!(o.output.starts_with("do itwork\n") && !o.output.contains("42"), "{}", o.output);
+        assert!(o.output.starts_with("do itwork\n") && !o.output.contains("the answer"), "{}", o.output);
     }
 
     /// A fake home folder outside /tmp, which is private anyway: the project, a tool, the
