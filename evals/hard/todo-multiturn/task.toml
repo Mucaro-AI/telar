@@ -1,0 +1,10 @@
+prompt = """Create todo.py, a command-line todo list kept in todo.json in the current folder.
+
+- `python3 todo.py add "text"` adds an item and prints its id. Ids start at 1 and are never reused.
+- `python3 todo.py list` prints the open items, one per line, as `<id>. <text>`, by id."""
+followups = [
+  """Add `python3 todo.py done <id>`, which marks an item done (plain `list` then hides it), and `list --all`, which shows every item, done ones as `<id>. [x] <text>`. An unknown id prints `no such item: <id>` to stderr and exits with status 1.""",
+  """Add priorities: `add --priority high|normal|low "text"`, default normal. `list` sorts by priority (high, normal, low), then by id. High items get a `!` right after the dot: `3.! text` (done and high: `3.! [x] text`). todo.json files written by the earlier versions must keep working: their items have no priority and count as normal.""",
+]
+check = "python3 -m unittest -q test_todo"
+max_turns = 30

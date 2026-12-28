@@ -1,0 +1,3 @@
+prompt = "Write a bash script count_errors.sh in the project root that prints the number of lines containing ERROR across all .log files in logs/ (just the number). Make it executable."
+check = 'test -x count_errors.sh && test "$(./count_errors.sh | tr -d "[:space:]")" = 5'
+max_turns = 12

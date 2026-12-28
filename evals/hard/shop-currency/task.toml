@@ -1,0 +1,10 @@
+prompt = """Add multi-currency support to the shop package.
+
+- Orders get a `currency` field (a code such as "USD"), defaulting to "USD". The orders file may give it per order.
+- `format_money(amount, currency="USD")` uses the currency's symbol: USD "$", EUR "€", GBP "£", JPY "¥". JPY has no minor unit: its amounts are whole yen, so 1500 formats as "¥1500" with no decimals. Negative amounts put the sign first: "-€0.50".
+- `parse_money(text, currency="USD")` accepts those symbols (or none) and returns the amount in that currency's smallest unit.
+- Receipts, shipping quotes and confirmation emails show amounts in the order's currency.
+
+The existing tests must keep passing."""
+check = "python3 -m unittest discover -q -s tests -t ."
+max_turns = 40

@@ -1,0 +1,14 @@
+# Rust
+target/
+# Node
+node_modules/
+dist/
+*.local
+# Secrets: keys live in the keyring or your own shell, never in the repo
+.env
+.env.*
+# Spike output that is regenerated
+spikes/**/out/
+*.log
+# Made-up logs that eval tasks work on
+!evals/**/*.log

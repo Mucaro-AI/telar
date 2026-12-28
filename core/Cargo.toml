@@ -1,0 +1,38 @@
+[package]
+name = "telar"
+version = "0.1.0"
+edition = "2024"
+description = "Telar agent harness: core library and CLI"
+license = "Apache-2.0"
+publish = false
+
+[[bin]]
+name = "telar"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+base64 = "0.23.1"
+clap = { version = "4", features = ["derive", "env"] }
+futures-util = "0.3"
+getrandom = "0.3"
+globset = "0.4"
+ignore = "0.4"
+jiff = { version = "1", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo"] }
+keyring = { version = "3", features = ["async-secret-service", "async-io", "crypto-rust", "apple-native", "windows-native"] }
+regex = "1"
+rmcp = { version = "3.17", default-features = false, features = ["client", "transport-child-process", "transport-streamable-http-client-reqwest", "reqwest"] }
+reqwest = { version = "0.13", features = ["json", "stream"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.11.3"
+sse-stream = "0.2"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "process", "sync", "time", "io-util", "io-std", "fs", "signal"] }
+toml = "0.9"
+toml_edit = "0.25"
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["fs"] }
+
+[dev-dependencies]
+tempfile = "3"

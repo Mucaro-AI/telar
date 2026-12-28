@@ -1,0 +1,9 @@
+prompt = """Distances in this crate are bare f64 kilometres. Introduce `pub struct Distance` in src/units.rs, storing metres as f64, with:
+
+- `Distance::km(f64)`, `Distance::miles(f64)` (1 mile = 1609.344 m), `.as_km()`, `.as_miles()`;
+- `Add` (Distance + Distance), and `Sum` so an iterator of Distances can be summed;
+- `Display` as kilometres with one decimal, e.g. `12.3 km`; and `Debug`, `Clone`, `Copy`, `PartialEq`, `PartialOrd`.
+
+Then use it: `geo::haversine` returns a Distance, `Leg::distance` and `Route::total` return Distance, and `Route::longest_leg` compares Distances. Update the existing unit tests to the new types; `cargo test` must pass."""
+check = "cargo test -q --offline 2>&1"
+max_turns = 40

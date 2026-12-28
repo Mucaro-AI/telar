@@ -1,0 +1,11 @@
+{
+  "items": [
+    {"sku": "MUG", "name": "Coffee mug", "price": 1200, "weight_g": 350},
+    {"sku": "TEE", "name": "T-shirt", "price": 2500, "weight_g": 200},
+    {"sku": "BAG", "name": "Tote bag", "price": 1850, "weight_g": 150}
+  ],
+  "orders": [
+    {"id": "A1", "customer": {"name": "Ada", "email": "ada@example.com"}, "lines": [["MUG", 2], ["TEE", 1]], "coupon": "TENOFF"},
+    {"id": "B2", "customer": {"name": "Bo", "email": "bo@example.com", "country": "DE"}, "lines": [["BAG", 3]]}
+  ]
+}

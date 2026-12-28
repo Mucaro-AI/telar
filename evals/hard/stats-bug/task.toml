@@ -1,0 +1,3 @@
+prompt = "tests/test_report.py fails. Find the causes and fix them in the metrics package; don't change the tests."
+check = "python3 -m unittest discover -q -s tests -t ."
+max_turns = 40

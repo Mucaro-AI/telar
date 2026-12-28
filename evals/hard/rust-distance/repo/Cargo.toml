@@ -1,0 +1,9 @@
+[package]
+name = "route"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+
+# Not part of the telar workspace it sits in.
+[workspace]

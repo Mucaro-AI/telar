@@ -1,0 +1,12 @@
+[package]
+name = "telar-codecs-spike"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# Standalone: not a member of any parent workspace.
+[workspace]
+
+[dependencies]
+reqwest = { version = "0.13", features = ["blocking"] }
+serde_json = "1"

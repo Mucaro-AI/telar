@@ -1,0 +1,6 @@
+{
+  "name": "svc",
+  "port": 3000,
+  "features": ["a"],
+  "owner": {"team": "core"}
+}

@@ -1,0 +1,13 @@
+# Terminal-Bench 2 tasks for Telar's Phase 1 baseline: easy and medium ones across
+# git, systems config, data wrangling and code, skipping tasks that download large
+# models or need many GB of RAM. Difficulty and expert minutes from each task.toml.
+fix-git                    easy    5
+prove-plus-comm            easy    5
+cobol-modernization        easy    20
+openssl-selfsigned-cert    medium  20
+nginx-request-logging      medium  20
+sanitize-git-repo          medium  30
+sqlite-with-gcov           medium  30
+multi-source-data-merger   medium  30
+regex-log                  medium  45
+log-summary-date-ranges    medium  75

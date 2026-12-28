@@ -1,0 +1,3 @@
+prompt = "In config.json: set port to 8080, add a boolean field debug set to false, and add \"b\" to the features list. Keep every other field as it is."
+check = """python3 -c 'import json; c = json.load(open("config.json")); assert c == {"name": "svc", "port": 8080, "features": ["a", "b"], "debug": False, "owner": {"team": "core"}}, c'"""
+max_turns = 10

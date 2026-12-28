@@ -1,0 +1,9 @@
+prompt = """Write summarize.py in the project root. It reads every .log file in logs/ and prints one JSON object with:
+
+- "errors": the number of ERROR lines per service, as an object (services with no errors are left out);
+- "top_codes": the 3 most common error codes over all files, as [code, count] pairs, most common first, ties broken by code in ascending order;
+- "slowest": the req id with the highest latency_ms over all lines of any level.
+
+Lines look like `2026-12-01T10:00:00Z api INFO req=r000123 latency_ms=34 msg="ok"`; ERROR lines also have code=E…. Skip malformed lines: any line that doesn't start with a timestamp, service and level followed by a req= field."""
+check = "python3 check.py"
+max_turns = 40
