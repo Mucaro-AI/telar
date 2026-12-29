@@ -763,5 +763,16 @@
   "Website of {name}": "Sitio web de {name}",
   "No agent matches.": "Ningún agente coincide.",
   "Show all {n}": "Mostrar los {n}",
-  "Update": "Actualizar"
+  "Update": "Actualizar",
+  "Select several": "Seleccionar varias",
+  "Selected sessions": "Sesiones seleccionadas",
+  "{n} selected": "{n} seleccionadas",
+  "Select none": "No seleccionar ninguna",
+  "Select all": "Seleccionar todas",
+  "Select": "Seleccionar",
+  "Deleted {n} session": "{n} sesión eliminada",
+  "Deleted {n} sessions": "{n} sesiones eliminadas",
+  "Archived {n} session": "{n} sesión archivada",
+  "Archived {n} sessions": "{n} sesiones archivadas",
+  "Not deleted: {n}": "Sin eliminar: {n}"
 }

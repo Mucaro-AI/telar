@@ -887,6 +887,17 @@ export const actions = {
     return actions.refreshSessions()
   },
   /** Forgets sessions that were deleted, open or in the background. */
+  /** Moves several to the trash. One that can't go stays, and doesn't keep the others. */
+  async removeSessions(ids: string[]) {
+    const gone: string[] = []
+    const kept: string[] = []
+    for (const id of ids) {
+      if (gone.includes(id)) continue // went with the conversation it belongs to
+      await shell.remove(id).then((all) => gone.push(...all), (e) => kept.push(String(e)))
+    }
+    actions.dropSessions(gone)
+    return { gone, kept }
+  },
   dropSessions(ids: string[]) {
     if (ids.includes(state.id ?? state.viewing ?? "")) go() // also one still loading: its answer is stale now
     ids.forEach((id) => drafts.delete(id))

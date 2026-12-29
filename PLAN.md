@@ -785,6 +785,7 @@ A second review of all this, from scratch, found that attempts outlived a stoppe
 6. **Schedules** never started: systemd takes no quotes around `WorkingDirectory`. Fixed; a schedule made before 2026-12-28 has to be removed and added again.
 7. **Licence**: Apache-2.0 (decided 2026-12-28). `NOTICE` holds the MIT notices of the components copied from TuffUI, Cilo and shadcn/ui; a component copied from anywhere else has to be added there. `npm run build` collects the licences of all libraries, and the packages include them.
 8. **Other agents with one click** (built 2026-12-29). Settings, Providers, Find agents, or `telar agents`: the public ACP registry, the agent's own sign-in in the browser or a terminal, and `acp/<name>` as a model afterwards (`core/src/agents.rs`). Tested against a stand-in agent; no real one has been connected yet.
+9. **Several sessions at once**: Select above the list, then archive or delete, with undo.
 
 Still open, with what each needs:
 

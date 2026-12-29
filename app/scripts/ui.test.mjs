@@ -688,6 +688,20 @@ test("another agent is connected, signed in to, cancelled and taken out", async 
   assert.deepEqual(await mine(), ["opencode", "qwen-code"])
 })
 
+test("several sessions are deleted at once, one that can't go stays, and undo brings them back", async () => {
+  const { shell } = await vite.ssrLoadModule("/src/lib/shell.ts")
+  const listed = async () => (await actions.refreshSessions(), getState().sessions.map((s) => s.id))
+  const before = await listed()
+  const [a, b, c] = before
+  const real = shell.remove
+  shell.remove = (id) => (id === b ? Promise.reject("still running") : real(id))
+  const { gone, kept } = await actions.removeSessions([a, b, c]).finally(() => (shell.remove = real))
+  assert.deepEqual([gone, kept], [[a, c], ["still running"]])
+  assert.deepEqual(await listed(), before.filter((id) => id !== a && id !== c))
+  await shell.restore(gone)
+  assert.deepEqual(await listed(), before)
+})
+
 const plans = (s) => calls(s).filter((c) => c.toolName === "submit_plan")
 const answers = (s) => plans(s).map((c) => c.args.__plan && [c.args.__plan.decision, c.args.__plan.mode ?? null, c.args.__plan.comment ?? null])
 const ended = (s) => !s.running && s.messages.at(-1)?.done

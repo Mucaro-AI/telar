@@ -13,6 +13,7 @@ import {
   FolderOpenIcon,
   KeyboardIcon,
   LayoutGridIcon,
+  ListChecksIcon,
   PencilIcon,
   PinIcon,
   PinOffIcon,
@@ -22,6 +23,7 @@ import {
   Settings2Icon,
   SparklesIcon,
   Trash2Icon,
+  XIcon,
 } from "lucide-react"
 
 import {
@@ -294,11 +296,12 @@ function byDate(rows: SessionRow[]) {
 
 const rowEls = () => [...document.querySelectorAll<HTMLElement>("[data-row]")]
 const focusRow = (id?: string) => requestAnimationFrame(() => rowEls().find((e) => e.dataset.row === id)?.focus())
-/** Which row takes the focus when this one leaves the list. */
-const beside = (id: string) => {
+/** Which row takes the focus when these leave the list. */
+const beside = (...gone: string[]) => {
   const ids = rowEls().map((e) => e.dataset.row!)
-  const i = ids.indexOf(id)
-  return ids[i + 1] ?? ids[i - 1]
+  const i = ids.indexOf(gone[0])
+  const stays = (id: string) => !gone.includes(id)
+  return ids.slice(i + 1).find(stays) ?? ids.slice(0, Math.max(i, 0)).findLast(stays)
 }
 
 function Sessions({ rows, activeId, hasMore, onSelect, flash }: { rows: SessionRow[]; activeId: string; hasMore: boolean; onSelect: (id: string) => void; flash: Flash }) {
@@ -306,6 +309,10 @@ function Sessions({ rows, activeId, hasMore, onSelect, flash }: { rows: SessionR
   const [renaming, setRenaming] = React.useState<string | null>(null)
   const [focused, setFocused] = React.useState<string | null>(null)
   const [archived, setArchived] = React.useState<SessionRow[] | null>(null)
+  /** The ids ticked while choosing several, else null. */
+  const [picked, setPicked] = React.useState<string[] | null>(null)
+  const [working, setWorking] = React.useState(false)
+  const [from, setFrom] = React.useState<string | null>(null) // where a Shift-click's range starts
 
   const loadArchived = () => shell.archived().then(setArchived, (e) => flash(String(e)))
   const settle = () => Promise.all([archived && loadArchived(), actions.refreshSessions()])
@@ -326,6 +333,49 @@ function Sessions({ rows, activeId, hasMore, onSelect, flash }: { rows: SessionR
     })
     act(drop).then(() => focusRow(next))
   }
+
+  const all = [...rows, ...(archived ?? [])]
+  const busy = (r: SessionRow) => r.state === "running" || r.state === "waiting"
+  // What is ticked may have started working, or left the list, since.
+  const chosen = all.filter((r) => picked?.includes(r.id) && !busy(r)).map((r) => r.id)
+  const toArchive = chosen.filter((id) => rows.some((r) => r.id === id))
+  const pick = (id: string, range = false) => {
+    const free = new Set(all.filter((r) => !busy(r)).map((r) => r.id))
+    if (!free.has(id)) return
+    const ids = rowEls().map((e) => e.dataset.row!)
+    const [a, b] = [ids.indexOf(from ?? ""), ids.indexOf(id)]
+    const span = range && a >= 0 ? ids.slice(Math.min(a, b), Math.max(a, b) + 1).filter((x) => free.has(x)) : null
+    setFrom(id)
+    setPicked((p) => (span ? [...new Set([...(p ?? []), ...span])] : p?.includes(id) ? p.filter((x) => x !== id) : [...(p ?? []), id]))
+  }
+  const leave = (to = stop) => {
+    setPicked(null)
+    setFrom(null)
+    focusRow(to)
+  }
+  const removeChosen = async () => {
+    const next = beside(...chosen)
+    setWorking(true)
+    const { gone, kept } = await actions.removeSessions(chosen)
+    const n = chosen.length - kept.length
+    const said = n ? t(n === 1 ? "Deleted {n} session" : "Deleted {n} sessions", { n }) : ""
+    const left = kept.length ? `${t("Not deleted: {n}", { n: kept.length })}. ${kept[0]}` : ""
+    flash([said, left].filter(Boolean).join(". "), gone.length ? () => act(shell.restore(gone)) : undefined)
+    await settle().catch((e) => flash(String(e)))
+    setWorking(false)
+    leave(next)
+  }
+  const archiveChosen = async () => {
+    const next = beside(...toArchive)
+    setWorking(true)
+    const set = (on: boolean) => Promise.all(toArchive.map((id) => shell.archive(id, on)))
+    await act(set(true), () => {
+      if (toArchive.includes(draftKey(getState()))) actions.reset()
+      flash(t(toArchive.length === 1 ? "Archived {n} session" : "Archived {n} sessions", { n: toArchive.length }), () => act(set(false)))
+    })
+    setWorking(false)
+    leave(next)
+  }
   const rename = (r: SessionRow, title: string | null) => {
     setRenaming(null)
     // The field is gone; the row takes the focus back once it is there again.
@@ -334,11 +384,13 @@ function Sessions({ rows, activeId, hasMore, onSelect, flash }: { rows: SessionR
   }
 
   // The list is one Tab stop: the arrows move inside it.
-  const all = [...rows, ...(archived ?? [])]
   const stop = [focused, activeId].find((id) => all.some((r) => r.id === id)) ?? all[0]?.id
   const onKeyDown = (e: React.KeyboardEvent) => {
+    if (picked && e.key === "Escape") return (e.preventDefault(), leave())
     const at = (e.target as HTMLElement).dataset.row
     if (!at) return
+    if (e.key === "Delete" && picked && chosen.length && !working) return (e.preventDefault(), void removeChosen())
+    if (picked && (e.key === "F2" || e.key === "ContextMenu" || e.key === "F10")) return
     if (e.key === "F2") return (e.preventDefault(), setRenaming(at))
     if (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey)) return (e.preventDefault(), setMenu(at))
     if (e.altKey || !["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return
@@ -351,24 +403,35 @@ function Sessions({ rows, activeId, hasMore, onSelect, flash }: { rows: SessionR
   }
 
   const row = (r: SessionRow, old = false) => {
-    const busy = r.state === "running" || r.state === "waiting"
+    const on = busy(r)
+    const ticked = !!picked && chosen.includes(r.id)
     const item = (icon: React.ReactNode, label: string, onClick: () => void) => <DropdownMenuItem onClick={onClick}>{icon} {label}</DropdownMenuItem>
     return (
-      <SidebarMenuItem key={r.id} onContextMenu={(e) => (e.preventDefault(), setMenu(r.id))} onFocus={() => setFocused(r.id)}>
+      <SidebarMenuItem key={r.id} onContextMenu={(e) => (e.preventDefault(), picked || setMenu(r.id))} onFocus={() => setFocused(r.id)}>
         {renaming === r.id ? (
           <RenameField title={r.title} onDone={(title) => rename(r, title)} />
         ) : (
           <>
-            <SidebarMenuButton data-row={r.id} tabIndex={r.id === stop ? 0 : -1} isActive={r.id === activeId} aria-current={r.id === activeId ? "page" : undefined} onClick={() => onSelect(r.id)} className="h-auto min-h-8 py-1.5">
+            <SidebarMenuButton data-row={r.id} tabIndex={r.id === stop ? 0 : -1} isActive={picked ? ticked : r.id === activeId}
+              aria-current={r.id === activeId ? "page" : undefined}
+              {...(picked && { role: "checkbox", "aria-checked": ticked, disabled: on || working })}
+              onClick={(e) => (picked || e.ctrlKey || e.metaKey || e.shiftKey ? pick(r.id, e.shiftKey) : onSelect(r.id))}
+              className="h-auto min-h-8 py-1.5"
+            >
+              {picked && (
+                <span className={`flex size-4 shrink-0 items-center justify-center rounded-[5px] ${ticked ? "bg-brand text-brand-foreground" : "inset-ring-[1.5px] inset-ring-muted-foreground/60"}`} aria-hidden="true">
+                  {ticked && <CheckIcon className="size-3" />}
+                </span>
+              )}
               <span className="grid min-w-0 flex-1 leading-tight">
                 <span className={r.unread ? "truncate font-medium text-foreground" : "truncate"}>{r.title}</span>
                 {r.project && <span className="truncate text-xs text-muted-foreground">{r.project}</span>}
               </span>
               {r.state === "running" && <span className="size-1.5 shrink-0 animate-pulse rounded-full bg-brand" role="img" aria-label={t("Running")} title={t("Running")} />}
               {r.state === "waiting" && <span className="size-1.5 shrink-0 rounded-full bg-warning" role="img" aria-label={t("Waiting for you")} title={t("Waiting for you")} />}
-              {r.unread && !busy && <span className="size-2 shrink-0 rounded-full bg-positive" role="img" aria-label={t("Finished since you last looked")} title={t("Finished since you last looked")} />}
+              {r.unread && !on && <span className="size-2 shrink-0 rounded-full bg-positive" role="img" aria-label={t("Finished since you last looked")} title={t("Finished since you last looked")} />}
             </SidebarMenuButton>
-            <DropdownMenu open={menu === r.id} onOpenChange={(o) => setMenu(o ? r.id : null)}>
+            {!picked && <DropdownMenu open={menu === r.id} onOpenChange={(o) => setMenu(o ? r.id : null)}>
               <DropdownMenuTrigger render={<SidebarMenuAction showOnHover tabIndex={r.id === stop ? 0 : -1} aria-label={t("Actions for {title}", { title: r.title })} />}>
                 <EllipsisIcon />
               </DropdownMenuTrigger>
@@ -376,12 +439,13 @@ function Sessions({ rows, activeId, hasMore, onSelect, flash }: { rows: SessionR
                 {item(<PencilIcon />, t("Rename"), () => setRenaming(r.id))}
                 {!old && item(r.pinned ? <PinOffIcon /> : <PinIcon />, t(r.pinned ? "Unpin" : "Pin"), () => act(shell.pin(r.id, !r.pinned)))}
                 {item(old ? <ArchiveRestoreIcon /> : <ArchiveIcon />, t(old ? "Back to the list" : "Archive"), () => archive(r, !old))}
+                {!on && item(<ListChecksIcon />, t("Select several"), () => pick(r.id))}
                 <DropdownMenuSeparator />
-                <DropdownMenuItem variant="destructive" disabled={busy} onClick={() => remove(r)}>
-                  <Trash2Icon /> {t(busy ? "Stop it before deleting" : "Delete")}
+                <DropdownMenuItem variant="destructive" disabled={on} onClick={() => remove(r)}>
+                  <Trash2Icon /> {t(on ? "Stop it before deleting" : "Delete")}
                 </DropdownMenuItem>
               </DropdownMenuContent>
-            </DropdownMenu>
+            </DropdownMenu>}
           </>
         )}
       </SidebarMenuItem>
@@ -389,11 +453,25 @@ function Sessions({ rows, activeId, hasMore, onSelect, flash }: { rows: SessionR
   }
 
   // Session lists are text-only, so they leave the icon rail entirely.
+  const free = all.filter((r) => !busy(r))
+  const tool = "flex size-7 items-center justify-center rounded-full text-muted-foreground outline-none transition-colors duration-150 hover:bg-sidebar-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-brand disabled:pointer-events-none disabled:opacity-40 [&_svg]:size-4"
   return (
     <div onKeyDown={onKeyDown} className="group-data-[collapsible=icon]:hidden">
-      {byDate(rows).map((g) => (
+      {picked && (
+        <div role="toolbar" aria-label={t("Selected sessions")} className="sticky top-0 z-10 flex items-center gap-0.5 bg-sidebar px-4 py-1.5">
+          <span role="status" className="me-auto text-xs font-medium tabular-nums">{t("{n} selected", { n: chosen.length })}</span>
+          <button type="button" className={tool} disabled={working} aria-label={t(chosen.length === free.length ? "Select none" : "Select all")} title={t(chosen.length === free.length ? "Select none" : "Select all")} onClick={() => setPicked(chosen.length === free.length ? [] : free.map((r) => r.id))}><ListChecksIcon /></button>
+          <button type="button" className={tool} disabled={working || !toArchive.length} aria-label={t("Archive")} title={t("Archive")} onClick={() => void archiveChosen()}><ArchiveIcon /></button>
+          <button type="button" className={`${tool} hover:text-negative`} disabled={working || !chosen.length} aria-label={t("Delete")} title={t("Delete")} onClick={() => void removeChosen()}><Trash2Icon /></button>
+          <button type="button" className={tool} disabled={working} aria-label={t("Done")} title={t("Done")} onClick={() => leave()}><XIcon /></button>
+        </div>
+      )}
+      {byDate(rows).map((g, i) => (
         <SidebarGroup key={g.label}>
-          <SidebarGroupLabel className="text-muted-foreground">{g.label}</SidebarGroupLabel>
+          <SidebarGroupLabel className="text-muted-foreground">
+            {g.label}
+            {!i && !picked && <button type="button" onClick={() => setPicked([])} className="ms-auto rounded px-1 outline-none transition-colors duration-150 hover:text-foreground focus-visible:ring-2 focus-visible:ring-brand">{t("Select")}</button>}
+          </SidebarGroupLabel>
           <SidebarMenu>{g.rows.map((r) => row(r))}</SidebarMenu>
         </SidebarGroup>
       ))}
