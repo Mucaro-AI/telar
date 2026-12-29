@@ -591,7 +591,8 @@ Answer in this form, with whole files, and only those you change:
 <file path=\"guardrails.md\">
 the whole new text of the file
 </file>
-<remove path=\"tools.md\"/>";
+
+To drop a file that is there now, write <remove path=\"its path\"/>.";
 
 /// The editor's answer as a whole tree, and its reason.
 fn candidate(reply: &str, old: &Files) -> Result<(Files, String)> {
@@ -605,11 +606,11 @@ fn candidate(reply: &str, old: &Files) -> Result<(Files, String)> {
         changes += 1;
     }
     for c in re(r#"<remove path="([^"]*)"\s*/?>"#).captures_iter(reply) {
-        files.remove(&c[1]).with_context(|| format!("there is no file {:?} to remove", &c[1]))?;
-        changes += 1;
+        // One that isn't there is no reason to lose the rest: small models copy the example.
+        changes += files.remove(&c[1]).is_some() as usize;
     }
     if changes == 0 {
-        bail!("there is no <file path=\"…\">…</file> in it");
+        bail!("it changes nothing: there is no <file path=\"…\">…</file> in it, and no <remove> of a file that is there");
     }
     check(&files)?;
     let why = re(r"(?s)<why>(.*?)</why>").captures(reply).map(|c| c[1].split_whitespace().collect::<Vec<_>>().join(" ")).unwrap_or_default();
@@ -940,10 +941,12 @@ mod tests {
         let skill = "<file path=\"skills/find-cause/SKILL.md\">\n---\ndescription: When a test fails\n---\nRead the assertion first.\n</file>";
         let (files, why) = candidate(&format!("Here:\n<why>It guessed.</why>\n<file path=\"guardrails.md\">\nDon't guess.\n</file>\n{skill}\n<remove path=\"tools.md\"/>"), &old).unwrap();
         assert_eq!((files.keys().map(String::as_str).collect::<Vec<_>>(), why.as_str(), files["guardrails.md"].as_str()), (vec!["guardrails.md", "skills/find-cause/SKILL.md"], "It guessed.", "Don't guess.\n"));
+        let (files, _) = candidate("<file path=\"guardrails.md\">Don't guess.</file><remove path=\"system.append.md\"/>", &old).unwrap();
+        assert_eq!(files.len(), 2, "a removal of nothing doesn't lose the rest");
         let long = "x".repeat(MAX_CHARS);
         for (reply, says) in [
             ("I would change tools.md.", "there is no <file"),
-            ("<remove path=\"guardrails.md\"/>", "there is no file"),
+            ("<remove path=\"guardrails.md\"/>", "it changes nothing"),
             ("<file path=\"hooks.json\">{}</file>", "not a file you can write"),
             ("<file path=\"settings.json\">{}</file>", "not a file you can write"),
             ("<file path=\"system.md\">x</file>", "not a file you can write"),
