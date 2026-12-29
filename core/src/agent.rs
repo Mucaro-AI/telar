@@ -1633,7 +1633,7 @@ struct KillGroup(Option<u32>);
 impl Drop for KillGroup {
     fn drop(&mut self) {
         if let Some(pid) = self.0 {
-            let _ = std::process::Command::new("kill").args(["-KILL", &format!("-{pid}")]).stderr(std::process::Stdio::null()).status();
+            crate::workspace::kill_group(pid);
         }
     }
 }

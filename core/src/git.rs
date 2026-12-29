@@ -186,10 +186,9 @@ fn run(mut cmd: Command, input: Vec<u8>, limit: Duration) -> Result<Out> {
         nap = (nap * 2).min(Duration::from_millis(50));
     };
     if status.is_none() {
-        let signal = |s: &str| Command::new("kill").args([s, &format!("-{}", child.id())]).stderr(Stdio::null()).status();
-        let _ = signal("-TERM");
+        crate::workspace::signal_group(child.id(), false);
         std::thread::sleep(Duration::from_secs(2));
-        let _ = signal("-KILL");
+        crate::workspace::signal_group(child.id(), true);
         let _ = child.kill();
         let _ = child.wait();
     }

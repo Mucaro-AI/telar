@@ -464,7 +464,7 @@ impl Checkpoints {
                 // Not -KILL: git then leaves its lock files, and the next snapshot fails on them.
                 #[cfg(unix)]
                 if let Some(pid) = child.id() {
-                    let _ = tokio::process::Command::new("kill").args(["-TERM", &format!("-{pid}")]).stderr(std::process::Stdio::null()).status().await;
+                    crate::workspace::signal_group(pid, false);
                 }
                 child.wait().await?;
                 return Ok(false);

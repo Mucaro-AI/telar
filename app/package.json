@@ -14,7 +14,7 @@
     "preview": "vite preview",
     "i18n": "node scripts/i18n-check.mjs",
     "check:markdown": "node scripts/markdown-check.mjs",
-    "test": "node --test scripts/",
+    "test": "node --test scripts/*.test.mjs",
     "check:themes": "node scripts/check-themes.mjs"
   },
   "dependencies": {

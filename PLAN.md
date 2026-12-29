@@ -781,7 +781,7 @@ A second review of all this, from scratch, found that attempts outlived a stoppe
 2. **No Flatpak.** Inside its sandbox Telar wouldn't see the user's compilers, git setup, language servers or MCP servers, and bubblewrap can't be counted on to nest there. Running everything through `flatpak-spawn --host` would cancel the sandbox the package promises.
 3. **Docs**: `docs/install.md` and `docs/network.md`. The second lists every host Telar contacts, and a test compares it with the source.
 4. **Theme gallery**: in Settings, all 37 themes as small previews.
-5. **Checks on GitHub**: `.github/workflows/check.yml`, not run yet because there is no public repository.
+5. **Checks on GitHub**: `.github/workflows/check.yml`, run on every push to https://github.com/Mucaro-AI/telar. The first run found that `kill -KILL -<pid>` from procps 4.0.4 (Ubuntu 24.04) ends every process of the user, so groups are now signalled by system call.
 6. **Schedules** never started: systemd takes no quotes around `WorkingDirectory`. Fixed; a schedule made before 2026-12-28 has to be removed and added again.
 7. **Licence**: Apache-2.0 (decided 2026-12-28). `NOTICE` holds the MIT notices of the components copied from TuffUI, Cilo and shadcn/ui; a component copied from anywhere else has to be added there. `npm run build` collects the licences of all libraries, and the packages include them.
 
@@ -789,7 +789,6 @@ Still open, with what each needs:
 
 | | Needs |
 | --- | --- |
-| Public repository | An address. It allows a home page, the AUR, downloads and the first run of the checks |
 | macOS | A Mac, an Apple developer account, and a sandbox with Seatbelt |
 | Windows | A Windows machine, a signing certificate, and another way for schedules and the sandbox |
 | Auto-update | A signing key and a place for releases |

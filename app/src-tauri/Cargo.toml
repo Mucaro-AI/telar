@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Telar agent harness"
 authors = ["Mucaro"]
 license = "Apache-2.0"
-repository = ""
+repository = "https://github.com/Mucaro-AI/telar"
 edition = "2024"
 rust-version = "1.92"
 

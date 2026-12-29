@@ -470,8 +470,21 @@ impl Capture {
     }
 }
 
+/// Kills the process group that `pid` leads.
 pub fn kill_group(pid: u32) {
-    let _ = std::process::Command::new("kill").args(["-KILL", &format!("-{pid}")]).stderr(std::process::Stdio::null()).status();
+    signal_group(pid, true);
+}
+
+/// Kills a process group, or asks it to end. By system call and not with the `kill` program:
+/// the one of procps in Ubuntu 24.04 takes `-1234` for `-1`, which is everything the user runs.
+pub(crate) fn signal_group(pid: u32, kill: bool) {
+    #[cfg(unix)]
+    if let Some(pid) = i32::try_from(pid).ok().filter(|p| *p > 1).and_then(rustix::process::Pid::from_raw) {
+        use rustix::process::{Signal, kill_process_group};
+        let _ = kill_process_group(pid, if kill { Signal::KILL } else { Signal::TERM });
+    }
+    #[cfg(not(unix))]
+    let _ = (pid, kill);
 }
 
 /// Waits until this process is told to end (Ctrl+C, `kill`, a closed terminal) and returns the

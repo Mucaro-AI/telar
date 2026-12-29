@@ -13,7 +13,14 @@ What it does:
 
 ## Build it
 
-There are no ready-made downloads; you build Telar from this repository. This is the short way. [Installing Telar](docs/install.md) has the packages for Debian, Fedora and Arch, with a menu entry, and how to update and remove Telar. You need:
+There are no ready-made downloads; you build Telar from this repository:
+
+```sh
+git clone https://github.com/Mucaro-AI/telar
+cd telar
+```
+
+This is the short way. [Installing Telar](docs/install.md) has the packages for Debian, Fedora and Arch, with a menu entry, and how to update and remove Telar. You need:
 
 - Rust 1.92 or newer, a C compiler, and git.
 - For the app: Node.js 22.13 or newer in the 22 series, or 24 and newer, with npm. On Linux also the development files of D-Bus and WebKitGTK 4.1. `pkg-config --modversion dbus-1 webkit2gtk-4.1` prints two versions when they are there.

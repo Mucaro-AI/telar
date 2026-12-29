@@ -1,6 +1,6 @@
 # Installing Telar
 
-There are no packages to download yet: you make them from this repository, or run Telar straight from its build folder. These pages cover Linux on x86_64. Telar is not tried or packaged on macOS and Windows yet.
+There are no packages to download yet: you make them from the [repository](https://github.com/Mucaro-AI/telar), or run Telar straight from its build folder. These pages cover Linux on x86_64. Telar is not tried or packaged on macOS and Windows yet.
 
 - [What you need](#what-you-need)
 - [A package](#a-package)
