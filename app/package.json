@@ -1,11 +1,13 @@
 {
   "name": "app",
   "private": true,
+  "license": "Apache-2.0",
   "version": "0.0.1",
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build",
+    "build": "tsc -b && vite build && npm run licenses",
+    "licenses": "node scripts/licenses.mjs",
     "lint": "eslint .",
     "format": "prettier --write \"**/*.{ts,tsx}\"",
     "typecheck": "tsc --noEmit",

@@ -12,6 +12,8 @@ spikes/**/out/
 *.log
 # Made-up logs that eval tasks work on
 !evals/**/*.log
+# Written by `npm run build`
+packaging/THIRD-PARTY-LICENSES.txt
 # What makepkg leaves
 packaging/arch/src/
 packaging/arch/pkg/

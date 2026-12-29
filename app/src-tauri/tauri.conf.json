@@ -38,6 +38,8 @@
       "icons/icon.ico"
     ],
     "publisher": "Mucaro",
+    "copyright": "Copyright 2026 Mucaro",
+    "license": "Apache-2.0",
     "category": "DeveloperTool",
     "shortDescription": "Coding agent for your own projects, as an app and a command",
     "longDescription": "Give Telar a task in a project folder: a language model reads the code, edits files and runs commands there, and Telar decides which of those steps need your permission. It works with hosted models and with ones on your own computer. The package brings the desktop app and the command telar, which share settings, sessions and keys.",
@@ -47,13 +49,23 @@
         "depends": ["git", "libdbus-1-3"],
         "recommends": ["bubblewrap", "xdg-utils"],
         "desktopTemplate": "../../packaging/linux/telar.desktop",
-        "files": { "/usr/bin/telar": "../../packaging/linux/telar" }
+        "files": {
+          "/usr/bin/telar": "../../packaging/linux/telar",
+          "/usr/share/doc/telar/copyright": "../../LICENSE",
+          "/usr/share/doc/telar/NOTICE": "../../NOTICE",
+          "/usr/share/doc/telar/THIRD-PARTY-LICENSES.txt": "../../packaging/THIRD-PARTY-LICENSES.txt"
+        }
       },
       "rpm": {
         "depends": ["git", "libdbus-1.so.3()(64bit)"],
         "recommends": ["bubblewrap", "xdg-utils"],
         "desktopTemplate": "../../packaging/linux/telar.desktop",
-        "files": { "/usr/bin/telar": "../../packaging/linux/telar" }
+        "files": {
+          "/usr/bin/telar": "../../packaging/linux/telar",
+          "/usr/share/licenses/telar/LICENSE": "../../LICENSE",
+          "/usr/share/licenses/telar/NOTICE": "../../NOTICE",
+          "/usr/share/licenses/telar/THIRD-PARTY-LICENSES.txt": "../../packaging/THIRD-PARTY-LICENSES.txt"
+        }
       }
     },
     "android": {

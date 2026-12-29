@@ -1,6 +1,6 @@
 # Builds Telar from the source tree this file lies in: there is no public repository to fetch
-# from yet. Run `makepkg` in this folder. For the AUR it needs a `source`, a `url` and a
-# `license`, and `_root` becomes the unpacked source.
+# from yet. Run `makepkg` in this folder. For the AUR it needs a `source` and a `url`, and
+# `_root` becomes the unpacked source.
 # Maintainer: Mucaro
 
 pkgname=telar
@@ -8,6 +8,7 @@ pkgver=0.1.0
 pkgrel=1
 pkgdesc="Coding agent for your own projects, as an app and a command"
 arch=(x86_64)
+license=(Apache-2.0)
 depends=(dbus gcc-libs git glibc gtk3 webkit2gtk-4.1)
 makedepends=(cargo npm)
 optdepends=(
@@ -41,6 +42,7 @@ package() {
   install -Dm755 "${CARGO_TARGET_DIR:-$srcdir/target}/release/telar-app" -t "$pkgdir/usr/bin"
   install -Dm755 "$_root/packaging/linux/telar" -t "$pkgdir/usr/bin"
   install -Dm644 "$_root/packaging/linux/telar.desktop" -t "$pkgdir/usr/share/applications"
+  install -Dm644 "$_root/LICENSE" "$_root/NOTICE" "$_root/packaging/THIRD-PARTY-LICENSES.txt" -t "$pkgdir/usr/share/licenses/telar"
   local icons=$_root/app/src-tauri/icons
   install -Dm644 "$icons/32x32.png" "$pkgdir/usr/share/icons/hicolor/32x32/apps/telar-app.png"
   install -Dm644 "$icons/128x128.png" "$pkgdir/usr/share/icons/hicolor/128x128/apps/telar-app.png"

@@ -100,3 +100,7 @@ In the app, choose the project folder at the top, pick a model, and type the tas
 - [Reference](docs/reference.md): every setting, environment variable and command
 - [Network use](docs/network.md): every host Telar contacts, when, and how to stop it. There is no telemetry.
 - [Troubleshooting](docs/troubleshooting.md)
+
+## Licence
+
+Telar is under the [Apache License 2.0](LICENSE). It doesn't cover the names Telar and Mucaro. Parts of the interface were copied from MIT-licensed projects, which [NOTICE](NOTICE) names. The packages list the licences of the libraries they contain.
