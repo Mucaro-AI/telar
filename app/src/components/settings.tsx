@@ -5,6 +5,7 @@ import { invoke } from "@tauri-apps/api/core"
 import { ArrowsSplit, Check, Cloud, Desktop, HardDrives, MagnifyingGlass, Plus, Sparkle, X, type Icon } from "@phosphor-icons/react"
 import { Button, IconButton } from "@/components/ui/action-button"
 import { AgentSettings } from "@/components/agent-settings"
+import { Agents } from "@/components/agents"
 import { Confirm, type Question } from "@/components/confirm"
 import { cell, field, Group, Page, Problem, Row, Section, Select, type PageProps } from "@/components/page"
 import { actions, type KeySource, type Provider, type State } from "@/lib/session"
@@ -129,6 +130,7 @@ function Providers({ s }: { s: State }) {
         </Group>
       </Section>
       <OwnServers />
+      <Agents />
       <Section title={t("Web search")}>
         <Group>
           <Account icon={MagnifyingGlass} name="Tavily" hint={t("Lets the agent search the web.")} src={s.connected.tavily} provider="tavily" form={(done) => <KeyField provider="tavily" placeholder="tvly-…" onSaved={done} />} />

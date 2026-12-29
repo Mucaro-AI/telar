@@ -14,6 +14,7 @@ extern crate self as telar;
 pub mod acp;
 pub mod acp_server;
 pub mod agent;
+pub mod agents;
 pub mod catalog;
 pub mod checkpoint;
 pub mod cli;

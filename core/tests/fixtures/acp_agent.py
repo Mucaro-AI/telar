@@ -1,11 +1,17 @@
 """A minimal ACP v1 agent for tests. Each prompt: thinks, reads greet.txt, asks to edit it
 (hello -> hola), applies the edit only if allowed, sends a plan and usage, and ends with
-a message naming its mode and the prompt."""
+a message naming its mode and the prompt. With `signin=<file>` it opens no session until that
+file is there: `authenticate` makes it, and so does the agent run with `--login`."""
 import json, os, sys
 
 mode = "default"
 cost = 0.0
 waiting = {}  # request id -> callback
+signin = next((a[7:] for a in sys.argv if a.startswith("signin=")), None)
+if "--login" in sys.argv:
+    assert os.environ["FROM"] == "the agent"
+    open(signin, "w").close()
+    sys.exit()
 
 
 def send(m):
@@ -58,7 +64,12 @@ for line in sys.stdin:
         if cb:
             cb(m["result"]["outcome"])
     elif method == "initialize":
-        send({"jsonrpc": "2.0", "id": mid, "result": {"protocolVersion": 1, "agentCapabilities": {"promptCapabilities": {"image": "images" in sys.argv}}, "agentInfo": {"name": "fake", "version": "0"}, "authMethods": []}})
+        send({"jsonrpc": "2.0", "id": mid, "result": {"protocolVersion": 1, "agentCapabilities": {"promptCapabilities": {"image": "images" in sys.argv}}, "agentInfo": {"name": "fake", "version": "0"}, "authMethods": [{"id": "web", "name": "Browser"}, {"id": "tty", "name": "Terminal", "type": "terminal", "args": ["--login"], "env": {"FROM": "the agent"}}, {"id": "bad", "name": "Bad", "type": "terminal", "env": {"LD_PRELOAD": "x"}}] if signin else []}})
+    elif method == "authenticate":
+        open(signin, "w").close()
+        send({"jsonrpc": "2.0", "id": mid, "result": {}})
+    elif method == "session/new" and signin and not os.path.exists(signin):
+        send({"jsonrpc": "2.0", "id": mid, "error": {"code": -32000, "message": "Authentication required"}})
     elif method == "session/new":
         send({"jsonrpc": "2.0", "id": mid, "result": {"sessionId": "s1", "modes": {"currentModeId": "default", "availableModes": [{"id": i, "name": i} for i in ["default", "acceptEdits", "plan", "bypassPermissions"]]}}})
     elif method == "session/set_mode":

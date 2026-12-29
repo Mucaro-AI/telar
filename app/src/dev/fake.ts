@@ -454,6 +454,32 @@ const user = {
 let trusted = false
 /** The remote MCP server `wiki` asks for a sign-in. */
 let signedIn = false
+const agent = (name: string, label: string, about: string, more: object = {}) => ({ name, label, about, version: "1.0.0", site: `https://${name}.example`, license: "MIT", connected: false, here: false, update: false, how: `npx -y ${name}@1.0.0`, no: null as string | null, first: false, ...more })
+const others = [
+  agent("claude", "Claude Agent", "ACP wrapper for Anthropic's Claude", { here: true, first: true }),
+  agent("codex", "Codex", "ACP adapter for OpenAI's coding assistant", { first: true }),
+  agent("gemini", "Gemini CLI", "Google's official CLI for Gemini", { first: true }),
+  agent("cursor", "Cursor", "Cursor's coding agent", { first: true, how: "", no: "the registry has no checksum for its download. Install cursor-agent yourself first" }),
+  agent("opencode", "OpenCode", "The open source coding agent", { first: true, connected: true, update: true }),
+  agent("qwen-code", "Qwen Code", "Alibaba's Qwen coding assistant"),
+  agent("kilo", "Kilo", "The open source coding agent"),
+]
+let endAgent: (() => void) | null = null
+/** Resolves to `r` after a while, or to null when cancelled. */
+const slowly = <T>(ms: number, r: () => T) => new Promise<T | null>((done, fail) => {
+  endAgent = () => done(null)
+  setTimeout(() => {
+    try {
+      done(r())
+    } catch (e) {
+      fail(e)
+    }
+  }, ms / speed)
+})
+const joined = (name: string) => () => {
+  Object.assign(others.find((a) => a.name === name)!, { connected: true, update: false })
+  return { state: "ready" }
+}
 let endLogin: (() => void) | null = null
 const wiki = () => ({ type: "mcp", server: "wiki", ok: signedIn, tools: signedIn ? 3 : 0, error: signedIn ? null : "needs sign-in" })
 const PLUGINS = [
@@ -596,6 +622,18 @@ const commands: Record<string, (a: Record<string, never>) => unknown> = {
     endLogin = null
   },
   mcp_logout: () => void (signedIn = false),
+  agents_list: async () => (await wait(400), others.map((a) => ({ ...a }))),
+  agents_connected: () => others.filter((a) => a.connected).map((a) => ({ ...a, about: "", site: "" })),
+  // claude asks which sign-in, codex has one in the browser, gemini fails, the others just work.
+  agent_connect: ({ name }) => slowly(1500, () => {
+    if (name === "gemini") throw "Gemini CLI couldn't be connected: the agent exited: npm error 404"
+    if (name === "codex") return { state: "sign_in", methods: [{ id: "chatgpt", name: "ChatGPT", about: "", terminal: null }] }
+    if (name === "claude") return { state: "sign_in", methods: [{ id: "sub", name: "Claude subscription", about: "", terminal: ["npx", "-y", "claude@1.0.0", "--cli", "auth", "login"] }, { id: "console", name: "Anthropic Console", about: "Pay by use", terminal: null }] }
+    return joined(String(name))()
+  }),
+  agent_sign_in: ({ name, method }) => slowly(2500, () => (method === "console" ? { state: "sign_in", methods: [{ id: "console", name: "Anthropic Console", about: "Pay by use", terminal: null }] } : joined(String(name))())),
+  agent_cancel: () => endAgent?.(),
+  agent_remove: ({ name }) => void Object.assign(others.find((a) => a.name === name)!, { connected: false }),
   "plugin:event|listen": () => 0,
   "plugin:event|unlisten": () => null,
   close_seen: () => null,

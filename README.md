@@ -9,7 +9,7 @@ What it does:
 - Takes a snapshot of the project before each turn's first change, so you can put the files back.
 - Runs several sessions side by side, each in its own git worktree if you want, or the same task on 2 to 4 models to compare the results.
 - Reads `AGENTS.md` and `CLAUDE.md`, and skills, commands, subagents, hooks, MCP servers and plugins in Claude Code's formats.
-- Works inside editors that speak the Agent Client Protocol.
+- Works inside editors that speak the Agent Client Protocol, and runs other agents that do, such as Codex, Gemini CLI and OpenCode, each connected with a click.
 
 ## Build it
 

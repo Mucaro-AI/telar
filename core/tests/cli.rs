@@ -834,7 +834,7 @@ fn acp_agent_runs_under_telar_rules() {
 
     // Unknown agents and missing commands fail with a clear message.
     let out = telar(t.path()).args(["run", "-m", "acp/nope", "x"]).output().unwrap();
-    assert!(String::from_utf8_lossy(&out.stderr).contains("unknown ACP agent \"nope\""));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("unknown agent \"nope\""));
 }
 
 #[test]
@@ -1355,4 +1355,58 @@ fn a_projects_settings_and_recipes_do_not_widen_the_users() {
     std::fs::write(proj.join(".telar/recipes/r.toml"), "prompt = \"hi\"\nmax_cost = 5\n").unwrap();
     assert_eq!(run(&["--recipe", "r"]).0, Some(3));
     assert_eq!(run(&["--recipe", "r", "--max-cost", "5"]).0, Some(0), "the user's own word");
+}
+
+/// `telar agents` against a registry in a file, with an agent that opens no session until it
+/// is signed in to.
+#[cfg(unix)]
+#[test]
+fn an_agent_is_connected_signed_in_to_and_removed() {
+    use std::os::unix::fs::PermissionsExt;
+    let t = tempfile::tempdir().unwrap();
+    let (proj, bin) = (t.path().join("proj"), t.path().join("bin"));
+    std::fs::create_dir_all(&proj).unwrap();
+    std::fs::create_dir_all(&bin).unwrap();
+    std::fs::write(proj.join("greet.txt"), "hello\n").unwrap();
+    let (agent, mark) = (Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/acp_agent.py"), t.path().join("signed-in"));
+    // In place of the real one, which would go to the network: drops `-y` and the package.
+    std::fs::write(bin.join("npx"), format!("#!/bin/sh\nwhile [ \"$1\" != fake-agent@2.0.0 ]; do shift; done; shift\nexec python3 {} \"$@\"\n", agent.display())).unwrap();
+    std::fs::set_permissions(bin.join("npx"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    let registry = t.path().join("registry.json");
+    std::fs::write(&registry, serde_json::json!({"version": "1.0.0", "agents": [
+        {"id": "fake", "name": "Fake Agent", "version": "2.0.0", "description": "For tests", "distribution": {"npx": {"package": "fake-agent@2.0.0", "args": [format!("signin={}", mark.display())]}}},
+        {"id": "far", "name": "Far Agent", "version": "1.0.0", "distribution": {"binary": {}}},
+    ]}).to_string()).unwrap();
+    let path = std::env::join_paths(std::iter::once(bin.clone()).chain(std::env::split_paths(&std::env::var_os("PATH").unwrap()))).unwrap();
+    let run = |args: &[&str]| {
+        let out = telar(t.path()).env("PATH", &path).env("TELAR_ACP_REGISTRY", &registry).args(args).output().unwrap();
+        (out.status.success(), format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr)))
+    };
+    let file = t.path().join("config/telar/acp.toml");
+
+    let (ok, all) = run(&["agents", "list", "--all"]);
+    assert!(ok && all.contains("Fake Agent") && all.contains("Far Agent: isn't made for this kind of computer"), "{all}");
+
+    // Two sign-ins: the user picks. The one that would set LD_PRELOAD isn't among them.
+    let (ok, says) = run(&["agents", "add", "fake"]);
+    assert!(!ok && says.contains("web ") && says.contains("tty ") && !says.contains("bad "), "{says}");
+    assert!(!file.exists(), "nothing is saved before it works");
+
+    for way in ["web", "tty"] {
+        let (ok, says) = run(&["agents", "add", "fake", "--sign-in", way]);
+        assert!(ok && says.contains("-m acp/fake"), "{way}: {says}");
+        assert!(mark.exists());
+        assert!(run(&["agents", "list"]).1.lines().any(|l| l.starts_with("fake ") && l.contains("connected")));
+        let (ok, says) = run(&["run", "-m", "acp/fake", "--mode", "ask", "--cwd", proj.to_str().unwrap(), "say hola"]);
+        assert!(ok && says.contains("prompt 'say hola'"), "{says}");
+        // Signed out behind Telar's back: the message says where to go.
+        std::fs::remove_file(&mark).unwrap();
+        let (ok, says) = run(&["run", "-m", "acp/fake", "--cwd", proj.to_str().unwrap(), "x"]);
+        assert!(!ok && says.contains("telar agents add"), "{says}");
+        assert!(run(&["agents", "remove", "fake"]).0);
+        assert!(!std::fs::read_to_string(&file).unwrap().contains("fake"));
+    }
+    assert!(!run(&["agents", "remove", "fake"]).0);
+    assert!(run(&["agents", "add", "far"]).1.contains("isn't made for this kind of computer"));
+    assert!(run(&["agents", "add", "none"]).1.contains("no agent \"none\""));
 }

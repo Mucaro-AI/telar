@@ -14,6 +14,7 @@ These addresses are part of the program. A test compares this list with the sour
 | `api.anthropic.com` | Once a key is there: the list of models, as above. With an `anthropic/` model: each step | Your key; at each step also what a model gets | `telar connect anthropic --forget` |
 | `api.cloudflare.com` | When you connect: your accounts. Once a token is there: the list of models, as above. With a `cloudflare/` model: its details when a session starts, then each step | Your token and account id; at each step also what a model gets, the session's id and your gateway's id if you gave one | `telar connect cloudflare --forget` |
 | `api.tavily.com` | When the agent searches the web and you connected Tavily | Your key and the search words | `telar connect tavily --forget` |
+| `cdn.agentclientprotocol.com` | When you choose Find agents, connect one, or use `telar agents list` or `add` | Nothing of yours | Don't use them |
 | `dash.cloudflare.com` | Your browser opens it when you connect Cloudflare | What your browser sends | |
 | `console.anthropic.com` | The same, for `telar connect anthropic` | The same | |
 | `app.tavily.com` | The same, for `telar connect tavily` | The same | |
@@ -65,7 +66,7 @@ These have the network to themselves, and Telar can't list what they contact:
 - **Commands the agent runs**: anything, such as `npm install` or `curl`. [The sandbox](permissions.md#the-sandbox) cuts them off from the network unless you set `network = true`. The checks of [test tasks](improving.md#test-tasks) run in it too, but with the network on.
 - **Hooks and MCP servers** that run on your computer. They are outside the sandbox. A server started with `npx -y` downloads its package from npm.
 - **Language servers**, if they are installed and you trust the folder. Some fetch a project's packages. They are outside the sandbox.
-- **[Other agents](editors.md#other-agents-inside-telar)**, with a model such as `acp/claude`: they talk to their own provider, and `npx` downloads the adapter for most of them.
+- **[Other agents](editors.md#other-agents-inside-telar)**, with a model such as `acp/claude`: they talk to their own provider. `npx` or `uvx` downloads most of them; for the others Telar does when you connect one, from the address in the registry.
 - **git**, when a repository was cloned without all its files (`--filter`) and one is needed.
 - **podman or docker**, in `telar eval` with tasks that name an image: it is downloaded the first time.
 

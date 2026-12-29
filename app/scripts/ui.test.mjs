@@ -672,6 +672,22 @@ test("a server that needs a sign-in connects with the message after it", async (
   assert.equal(await signed(), false)
 })
 
+test("another agent is connected, signed in to, cancelled and taken out", async () => {
+  const { shell } = await vite.ssrLoadModule("/src/lib/shell.ts")
+  const mine = async () => (await shell.agentsConnected()).map((a) => a.name)
+  assert.deepEqual(await mine(), ["opencode"])
+  assert.deepEqual(await shell.agentConnect("qwen-code"), { state: "ready" })
+  const [web] = (await shell.agentConnect("codex")).methods
+  const cancelled = shell.agentSignIn("codex", web.id)
+  await shell.agentCancel()
+  assert.equal(await cancelled, null)
+  assert.equal((await shell.agentSignIn("codex", web.id)).state, "ready")
+  await assert.rejects(shell.agentConnect("gemini"), /404/)
+  assert.deepEqual(await mine(), ["codex", "opencode", "qwen-code"])
+  await shell.agentRemove("codex")
+  assert.deepEqual(await mine(), ["opencode", "qwen-code"])
+})
+
 const plans = (s) => calls(s).filter((c) => c.toolName === "submit_plan")
 const answers = (s) => plans(s).map((c) => c.args.__plan && [c.args.__plan.decision, c.args.__plan.mode ?? null, c.args.__plan.comment ?? null])
 const ended = (s) => !s.running && s.messages.at(-1)?.done

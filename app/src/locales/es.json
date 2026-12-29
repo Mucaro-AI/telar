@@ -748,5 +748,20 @@
   "Edited {files}": "Editó {files}",
   "The best change solved less on tasks it never saw": "El mejor cambio resolvió menos en tareas que nunca vio",
   "A change that only took instructions away.": "Un cambio que solo quitó instrucciones.",
-  "It reached the limit. You can go on with a higher one.": "Llegó al límite. Puedes continuar con uno más alto."
+  "It reached the limit. You can go on with a higher one.": "Llegó al límite. Puedes continuar con uno más alto.",
+  "Coding agents": "Agentes de programación",
+  "Run Codex, Gemini CLI, OpenCode and others in Telar, with their own account. Connecting one downloads it from its maker and runs it outside Telar's sandbox.": "Usa Codex, Gemini CLI, OpenCode y otros en Telar, con su propia cuenta. Al conectar uno se descarga de su fabricante y se ejecuta fuera del entorno aislado de Telar.",
+  "Find agents": "Buscar agentes",
+  "Search agents": "Buscar agentes",
+  "Getting it and starting it. The first time can take a minute…": "Descargando e iniciando. La primera vez puede tardar un minuto…",
+  "Finish signing in in the terminal window, then close it": "Termina de iniciar sesión en la ventana del terminal y ciérrala",
+  "Connected · in the model picker": "Conectado · en el selector de modelos",
+  "Can't be connected from here: {why}": "No se puede conectar desde aquí: {why}",
+  "Not signed in yet. Try again, or pick another way:": "La sesión aún no está iniciada. Inténtalo de nuevo o elige otra forma:",
+  "Pick how to sign in:": "Elige cómo iniciar sesión:",
+  "Opens a terminal with": "Abre un terminal con",
+  "Website of {name}": "Sitio web de {name}",
+  "No agent matches.": "Ningún agente coincide.",
+  "Show all {n}": "Mostrar los {n}",
+  "Update": "Actualizar"
 }

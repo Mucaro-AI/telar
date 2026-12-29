@@ -90,6 +90,12 @@ enum Cmd {
         #[command(subcommand)]
         what: PluginCmd,
     },
+    /// Other coding agents that Telar can run, such as Codex, Gemini CLI or OpenCode: find
+    /// them, connect them with their sign-in, and take them out again.
+    Agents {
+        #[command(subcommand)]
+        what: AgentsCmd,
+    },
     /// MCP servers: check them, and sign in to remote ones that ask for it.
     Mcp {
         #[command(subcommand)]
@@ -667,6 +673,7 @@ async fn run_cli() -> Result<i32> {
             Ok(0)
         }
         Cmd::Plugin { what } => plugin_cmd(what),
+        Cmd::Agents { what } => agents_cmd(what).await,
         Cmd::Mcp { what } => mcp_cmd(what).await,
         Cmd::Curator { what } => curator_cmd(what),
         Cmd::Recipe { what } => recipe_cmd(what),
@@ -679,6 +686,78 @@ async fn run_cli() -> Result<i32> {
             let dir = pick(session.as_deref(), &std::env::current_dir()?)?;
             let body = std::fs::read_to_string(dir.join("last_request.json")).context("this session has no request yet")?;
             println!("{body}");
+            Ok(0)
+        }
+    }
+}
+
+#[derive(Subcommand)]
+enum AgentsCmd {
+    /// The connected ones and the best known; the list comes from the public ACP registry.
+    List {
+        /// Every agent in the registry.
+        #[arg(long)]
+        all: bool,
+    },
+    /// Get an agent, sign in to it and add it to the models as acp/<name>.
+    Add {
+        name: String,
+        /// Which sign-in to use, if it offers several.
+        #[arg(long, value_name = "ID")]
+        sign_in: Option<String>,
+    },
+    /// Take an agent out and delete what Telar downloaded for it. You stay signed in to it.
+    Remove { name: String },
+}
+
+async fn agents_cmd(what: AgentsCmd) -> Result<i32> {
+    use telar::agents::{self, State, Term};
+    match what {
+        AgentsCmd::List { all } => {
+            let list = agents::list().await?;
+            let shown: Vec<_> = list.iter().filter(|a| all || a.connected || a.here || a.first).collect();
+            for a in &shown {
+                let state = if a.update { "update" } else if a.connected { "connected" } else if a.no.is_some() { "-" } else if a.here { "installed" } else { "" };
+                println!("{:<20} {:<10} {}{}", a.name, state, a.label, a.no.as_ref().map(|n| format!(": {n}")).unwrap_or_default());
+            }
+            if shown.len() < list.len() {
+                println!("{} more: telar agents list --all", list.len() - shown.len());
+            }
+            Ok(0)
+        }
+        AgentsCmd::Add { name, sign_in } => {
+            if let Some(a) = agents::list().await?.iter().find(|a| a.name == name && !a.how.is_empty()) {
+                eprintln!("{} {}: {}", a.label, a.version, a.how);
+            }
+            let mut state = agents::connect(&name).await?;
+            if let State::SignIn { methods } = &state {
+                let m = match (&sign_in, methods.as_slice()) {
+                    (Some(id), all) => all.iter().find(|m| m.id == *id),
+                    (None, [one]) => Some(one),
+                    _ => None,
+                };
+                let Some(m) = m else {
+                    println!("{name} offers these sign-ins. Pick one with --sign-in:");
+                    methods.iter().for_each(|m| println!("  {:<24} {}{}", m.id, m.name, if m.about.is_empty() { String::new() } else { format!(": {}", m.about) }));
+                    return Ok(1);
+                };
+                match &m.terminal {
+                    Some(line) => eprintln!("Signing in: {}", line.join(" ")),
+                    None => eprintln!("Signing in ({}). Go on in the browser if it opens…", m.name),
+                }
+                state = agents::sign_in(&name, &m.id, Term::Here).await?;
+            }
+            if state != State::Ready {
+                bail!("the sign-in didn't work, so {name} isn't connected");
+            }
+            println!("Connected. Use it with -m acp/{name}, or pick it in the app.");
+            Ok(0)
+        }
+        AgentsCmd::Remove { name } => {
+            if !agents::remove(&name)? {
+                bail!("{name} isn't connected");
+            }
+            println!("Removed {name}.");
             Ok(0)
         }
     }

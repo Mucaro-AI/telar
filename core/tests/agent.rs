@@ -1002,7 +1002,7 @@ async fn an_outside_agent_follows_the_mode() {
     let f = fixture();
     std::fs::write(f.project.path().join("greet.txt"), "hello\n").unwrap();
     let mut p = Provider::scripted(vec![]);
-    p.kind = telar::providers::Kind::Acp { command: vec!["python3".into(), concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/acp_agent.py").into()] };
+    p.kind = telar::providers::Kind::Acp(telar::acp::Launch { command: vec!["python3".into(), concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/acp_agent.py").into()], ..Default::default() });
     let session = Session::create(f.data.path()).unwrap();
     let tools = Tools::new(Workspace::new(f.project.path()).unwrap(), session.dir.join("out"));
     let mut a = Agent::new(p, tools, Perm::new(Mode::Full), session, String::new());
@@ -1033,7 +1033,7 @@ async fn an_outside_agents_thoughts_are_shown() {
     let f = fixture();
     std::fs::write(f.project.path().join("greet.txt"), "hello\n").unwrap();
     let mut a = agent(&f, Mode::Ask, vec![]);
-    std::sync::Arc::get_mut(&mut a.provider).unwrap().kind = telar::providers::Kind::Acp { command: vec!["python3".into(), concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/acp_agent.py").into()] };
+    std::sync::Arc::get_mut(&mut a.provider).unwrap().kind = telar::providers::Kind::Acp(telar::acp::Launch { command: vec!["python3".into(), concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/acp_agent.py").into()], ..Default::default() });
     let evs = go(&mut a, "x").await.1;
     let thoughts: Vec<_> = evs.iter().filter_map(|e| if let Ev::ReasoningDelta { text } = e { Some(text.as_str()) } else { None }).collect();
     assert_eq!(thoughts, ["Where is ", "the greeting?"]);

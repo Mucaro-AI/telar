@@ -784,6 +784,7 @@ A second review of all this, from scratch, found that attempts outlived a stoppe
 5. **Checks on GitHub**: `.github/workflows/check.yml`, run on every push to https://github.com/Mucaro-AI/telar. The first run found that `kill -KILL -<pid>` from procps 4.0.4 (Ubuntu 24.04) ends every process of the user, so groups are now signalled by system call.
 6. **Schedules** never started: systemd takes no quotes around `WorkingDirectory`. Fixed; a schedule made before 2026-12-28 has to be removed and added again.
 7. **Licence**: Apache-2.0 (decided 2026-12-28). `NOTICE` holds the MIT notices of the components copied from TuffUI, Cilo and shadcn/ui; a component copied from anywhere else has to be added there. `npm run build` collects the licences of all libraries, and the packages include them.
+8. **Other agents with one click** (built 2026-12-29). Settings, Providers, Find agents, or `telar agents`: the public ACP registry, the agent's own sign-in in the browser or a terminal, and `acp/<name>` as a model afterwards (`core/src/agents.rs`). Tested against a stand-in agent; no real one has been connected yet.
 
 Still open, with what each needs:
 
@@ -792,6 +793,8 @@ Still open, with what each needs:
 | macOS | A Mac, an Apple developer account, and a sandbox with Seatbelt |
 | Windows | A Windows machine, a signing certificate, and another way for schedules and the sandbox |
 | Auto-update | A signing key and a place for releases |
+| Telar in the ACP registry, for a one-click install in Zed and JetBrains | Release downloads, a sign-in in `core/src/acp_server.rs`, and an entry sent to the registry |
+| More from connected agents | Their own model and effort choices, resuming their sessions, Telar's MCP servers and their slash commands passed through |
 
 ---
 

@@ -39,7 +39,7 @@ pub enum Kind {
     /// Scripted turns for tests and replay; builds an Anthropic-shaped body, needs no key.
     Script,
     /// Another agent runs the session over ACP (`acp/<agent>`); see `acp.rs`.
-    Acp { command: Vec<String> },
+    Acp(crate::acp::Launch),
 }
 
 /// A resolved model: which profile, which model id, how many output tokens.
@@ -125,7 +125,7 @@ impl Provider {
             "openrouter" => Kind::OpenRouter,
             "cloudflare" => Kind::Cloudflare,
             "anthropic" => Kind::Anthropic,
-            "acp" => Kind::Acp { command: crate::acp::command(model)? },
+            "acp" => Kind::Acp(crate::acp::command(model)?),
             // A JSON file of scripted turns: CLI-level replay tests and eval-runner tests.
             "script" => {
                 let turns: Vec<Vec<Chunk>> = serde_json::from_str(&std::fs::read_to_string(model).with_context(|| format!("reading script {model}"))?)?;

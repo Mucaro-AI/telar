@@ -6,11 +6,12 @@
 //! `telar undo` and evals work as with Telar's own loop.
 //!
 //! Protocol v1: JSON-RPC 2.0, one message per line on the agent's stdin and stdout.
-//! Telar offers no client capabilities (no fs, no terminal): the agent uses its own.
+//! Telar offers no files and no terminal: the agent uses its own. The one capability it names
+//! is that it can run the agent in a terminal to sign in (`agents.rs`).
 
 use anyhow::{anyhow, bail, Context, Result};
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::Path;
 use std::process::{Child, Stdio};
@@ -34,49 +35,134 @@ pub const KNOWN: &[(&str, &str, &str, &[&str])] = &[
     ("pi", "pi", "pi", &["npx", "-y", "pi-acp"]),
 ];
 
-fn on_path(bin: &str) -> bool {
+pub(crate) fn on_path(bin: &str) -> bool {
     std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(bin).is_file()))
 }
 
-/// `~/.config/telar/acp.toml`: `name = "command line"`, for other agents or a local adapter.
-fn configured() -> Vec<(String, Vec<String>)> {
-    let text = std::fs::read_to_string(crate::perm::config_home().join("acp.toml")).unwrap_or_default();
-    let t: toml::Table = toml::from_str(&text).unwrap_or_default();
-    // ponytail: whitespace split, no shell quoting; add shell-words if a path needs spaces.
-    t.into_iter().filter_map(|(k, v)| Some((k, v.as_str()?.split_whitespace().map(String::from).collect()))).collect()
+/// What starts an agent.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Launch {
+    pub command: Vec<String>,
+    /// Added to Telar's own environment.
+    pub env: BTreeMap<String, String>,
 }
 
-/// The command that starts agent `name`. An installed adapter binary beats `npx`.
-pub fn command(name: &str) -> Result<Vec<String>> {
-    if let Some((_, c)) = configured().into_iter().find(|(n, _)| n == name) {
-        return Ok(c);
+/// An entry of `~/.config/telar/acp.toml`: `name = "command line"`, written by hand for an
+/// agent or a local adapter, or the table that connecting one writes (`agents.rs`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Configured {
+    pub name: String,
+    pub label: String,
+    /// The registry's version it was connected with; none for a hand-written one.
+    pub version: Option<String>,
+    pub launch: Launch,
+}
+
+fn file() -> std::path::PathBuf {
+    crate::perm::config_home().join("acp.toml")
+}
+
+pub fn configured() -> Vec<Configured> {
+    parse(&std::fs::read_to_string(file()).unwrap_or_default())
+}
+
+fn parse(text: &str) -> Vec<Configured> {
+    let t: toml::Table = toml::from_str(text).unwrap_or_default();
+    t.into_iter().filter_map(|(name, v)| {
+        // ponytail: whitespace split, no shell quoting; the table form takes a list.
+        let words = |v: &toml::Value| match v {
+            toml::Value::String(s) => s.split_whitespace().map(String::from).collect(),
+            v => v.as_array().into_iter().flatten().filter_map(|w| w.as_str().map(String::from)).collect::<Vec<_>>(),
+        };
+        let get = |k: &str| v.get(k).and_then(|s| s.as_str()).map(String::from);
+        let command = words(v.get("command").unwrap_or(&v));
+        let env = v.get("env").and_then(|e| e.as_table()).into_iter().flatten().filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_string()))).collect();
+        (!command.is_empty()).then(|| Configured { label: get("label").unwrap_or_else(|| name.clone()), version: get("version"), name, launch: Launch { command, env } })
+    }).collect()
+}
+
+/// `text` with the entry of `name` replaced by this one, or taken out. The rest stays as it is.
+fn with(text: &str, name: &str, new: Option<&Configured>) -> Result<String> {
+    let mut doc: toml_edit::DocumentMut = text.parse().map_err(|e: toml_edit::TomlError| anyhow!("{} can't be read: {}", file().display(), e.message()))?;
+    doc.remove(name);
+    if let Some(c) = new {
+        let mut t = toml_edit::Table::new();
+        t["label"] = toml_edit::value(&c.label);
+        if let Some(v) = &c.version {
+            t["version"] = toml_edit::value(v);
+        }
+        t["command"] = toml_edit::value(c.launch.command.iter().collect::<toml_edit::Array>());
+        if !c.launch.env.is_empty() {
+            t["env"] = toml_edit::value(c.launch.env.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect::<toml_edit::InlineTable>());
+        }
+        doc.insert(name, toml_edit::Item::Table(t));
     }
-    let (_, label, bin, cmd) = KNOWN.iter().find(|k| k.0 == name).ok_or_else(|| anyhow!("unknown ACP agent {name:?} (known: claude, codex, goose, pi; add others in {})", crate::perm::config_home().join("acp.toml").display()))?;
+    Ok(doc.to_string())
+}
+
+fn write(name: &str, new: Option<&Configured>) -> Result<()> {
+    let f = file();
+    let old = match std::fs::read_to_string(&f) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        r => r.with_context(|| format!("reading {}", f.display()))?,
+    };
+    let text = with(&old, name, new)?;
+    std::fs::create_dir_all(f.parent().unwrap())?;
+    // Whole or not at all: it can hold entries written by hand.
+    let tmp = f.with_extension(format!("toml.{}", crate::session::new_id()));
+    std::fs::write(&tmp, text).and_then(|_| std::fs::rename(&tmp, std::fs::canonicalize(&f).unwrap_or(f.clone()))).with_context(|| format!("writing {}", f.display()))
+}
+
+pub(crate) fn save(c: &Configured) -> Result<()> {
+    write(&c.name, Some(c))
+}
+
+/// False: there was no such entry.
+pub(crate) fn forget(name: &str) -> Result<bool> {
+    let had = configured().iter().any(|c| c.name == name);
+    if had {
+        write(name, None)?;
+    }
+    Ok(had)
+}
+
+/// How agent `name` starts. An installed adapter binary beats `npx`.
+pub fn command(name: &str) -> Result<Launch> {
+    if let Some(c) = configured().into_iter().find(|c| c.name == name) {
+        return Ok(c.launch);
+    }
+    let of = |command: Vec<String>| Launch { command, env: BTreeMap::new() };
+    let (_, label, bin, cmd) = KNOWN.iter().find(|k| k.0 == name).ok_or_else(|| anyhow!("unknown agent {name:?}. Connect it under Settings, Providers, or with `telar agents add {name}`"))?;
     let adapter = cmd.last().unwrap().rsplit('/').next().unwrap();
     if cmd[0] == "npx" && on_path(adapter) {
-        return Ok(vec![adapter.to_string()]);
+        return Ok(of(vec![adapter.to_string()]));
     }
     if !on_path(cmd[0]) {
         bail!("{label} over ACP needs {} on PATH", cmd[0]);
     }
     if !on_path(bin) {
-        bail!("{label} is not installed ({bin} is not on PATH)");
+        bail!("{label} isn't connected. Connect it under Settings, Providers, or with `telar agents add {name}`");
     }
-    Ok(cmd.iter().map(|s| s.to_string()).collect())
+    Ok(of(cmd.iter().map(|s| s.to_string()).collect()))
 }
 
 /// Agents that look usable here, for model lists: (spec, label, command line).
 pub fn available() -> Vec<(String, String, String)> {
-    let mut out: Vec<_> = KNOWN.iter().filter(|k| on_path(k.2)).filter_map(|k| Some((format!("acp/{}", k.0), k.1.to_string(), command(k.0).ok()?.join(" ")))).collect();
-    out.extend(configured().into_iter().filter(|(n, _)| !KNOWN.iter().any(|k| k.0 == n)).map(|(n, c)| (format!("acp/{n}"), n, c.join(" "))));
+    let mine = configured();
+    let known = KNOWN.iter().filter(|k| on_path(k.2) && !mine.iter().any(|m| m.name == k.0)).filter_map(|k| Some((format!("acp/{}", k.0), k.1.to_string(), command(k.0).ok()?.command.join(" "))));
+    let mut out: Vec<_> = known.collect();
+    out.extend(mine.into_iter().map(|m| (format!("acp/{}", m.name), m.label, m.launch.command.join(" "))));
     out
 }
 
-/// ACP's "auth required" error (-32000): Telar does not sign in for the agent.
-const SIGN_IN: &str = "Sign in to the agent first: run it once on its own and log in (for Claude Code: `claude`, then /login)";
+/// ACP's "auth required" error.
+pub(crate) const AUTH_REQUIRED: &str = "(-32000)";
+const SIGN_IN: &str = "It needs a sign-in: connect it under Settings, Providers, or with `telar agents add`";
 
 /// A running agent process and its ACP session.
 pub struct Client {
+    /// Its answer to `initialize`: what it can do, and how to sign in to it.
+    pub(crate) init: Value,
     tx: std_mpsc::Sender<String>,
     rx: mpsc::UnboundedReceiver<Value>,
     next: u64,
@@ -101,8 +187,17 @@ impl Drop for Client {
 
 impl Client {
     /// Starts the agent in `cwd`, initializes ACP v1 and opens a session.
-    pub async fn start(command: &[String], cwd: &Path) -> Result<Self> {
-        let mut child = crate::workspace::own_program(&command[0], &command[1..], cwd).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().with_context(|| format!("starting {}", command.join(" ")))?;
+    pub async fn start(launch: &Launch, cwd: &Path) -> Result<Self> {
+        let mut c = Self::launch(launch, cwd).await?;
+        match c.open(cwd).await {
+            Err(e) if e.to_string().contains(AUTH_REQUIRED) => bail!("{e:#}. {SIGN_IN}"),
+            r => r.map(|_| c),
+        }
+    }
+
+    /// Starts the agent and initializes ACP v1.
+    pub(crate) async fn launch(Launch { command, env }: &Launch, cwd: &Path) -> Result<Self> {
+        let mut child = crate::workspace::own_program(&command[0], &command[1..], cwd).envs(env).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().with_context(|| format!("starting {}", command.join(" ")))?;
         let (mut stdin, stdout, mut err) = (child.stdin.take().unwrap(), child.stdout.take().unwrap(), child.stderr.take().unwrap());
         // Plain threads: a writer that outlives a dropped turn (so a cancel still goes out),
         // a reader, and the last few KB of stderr for error messages.
@@ -137,21 +232,23 @@ impl Client {
                 }
             }
         });
-        let mut c = Self { tx, rx, next: 0, session: String::new(), modes: vec![], images: false, own_mode: String::new(), mode: String::new(), stderr, child };
-        let init = c.call("initialize", json!({"protocolVersion": 1, "clientCapabilities": {}, "clientInfo": {"name": "telar", "version": env!("CARGO_PKG_VERSION")}})).await?;
+        let mut c = Self { init: Value::Null, tx, rx, next: 0, session: String::new(), modes: vec![], images: false, own_mode: String::new(), mode: String::new(), stderr, child };
+        let init = c.call("initialize", json!({"protocolVersion": 1, "clientCapabilities": {"auth": {"terminal": true}}, "clientInfo": {"name": "telar", "version": env!("CARGO_PKG_VERSION")}})).await?;
         if init["protocolVersion"].as_u64() != Some(1) {
             bail!("the agent speaks ACP version {}, Telar speaks 1", init["protocolVersion"]);
         }
         c.images = init["agentCapabilities"]["promptCapabilities"]["image"] == true;
-        let new = match c.call("session/new", json!({"cwd": cwd.display().to_string(), "mcpServers": []})).await {
-            Err(e) if e.to_string().contains("-32000") => bail!("{e:#}. {SIGN_IN}"),
-            r => r?,
-        };
-        c.session = new["sessionId"].as_str().context("session/new returned no sessionId")?.into();
-        c.modes = new["modes"]["availableModes"].as_array().into_iter().flatten().filter_map(|m| m["id"].as_str().map(String::from)).collect();
-        c.own_mode = new["modes"]["currentModeId"].as_str().unwrap_or_default().into();
-        c.mode = c.own_mode.clone();
+        c.init = init;
         Ok(c)
+    }
+
+    pub(crate) async fn open(&mut self, cwd: &Path) -> Result<()> {
+        let new = self.call("session/new", json!({"cwd": cwd.display().to_string(), "mcpServers": []})).await?;
+        self.session = new["sessionId"].as_str().context("session/new returned no sessionId")?.into();
+        self.modes = new["modes"]["availableModes"].as_array().into_iter().flatten().filter_map(|m| m["id"].as_str().map(String::from)).collect();
+        self.own_mode = new["modes"]["currentModeId"].as_str().unwrap_or_default().into();
+        self.mode = self.own_mode.clone();
+        Ok(())
     }
 
     fn send(&self, v: Value) {
@@ -180,7 +277,7 @@ impl Client {
     }
 
     /// A request outside a turn. Requests from the agent meanwhile get "not supported".
-    async fn call(&mut self, method: &str, params: Value) -> Result<Value> {
+    pub(crate) async fn call(&mut self, method: &str, params: Value) -> Result<Value> {
         let id = self.request(method, params);
         loop {
             let m = self.recv().await?;
@@ -261,10 +358,10 @@ fn text_of(content: &Value) -> String {
 impl Agent {
     /// One user turn handed to the ACP agent; follow-ups typed meanwhile go next.
     pub(crate) async fn acp_turns(&mut self, task: Input, sink: &mut dyn FnMut(&Ev)) -> Result<End> {
-        let Kind::Acp { command } = self.provider.kind.clone() else { unreachable!() };
+        let Kind::Acp(launch) = self.provider.kind.clone() else { unreachable!() };
         if self.acp.is_none() {
             self.emit(Ev::Status { state: State::Working }, sink)?;
-            self.acp = Some(Client::start(&command, &self.tools.ws.root).await?);
+            self.acp = Some(Client::start(&launch, &self.tools.ws.root).await?);
         }
         let mut next = Some(task);
         let mut end = End::Done;
@@ -544,7 +641,19 @@ mod tests {
         std::fs::create_dir(&proj).unwrap();
         std::fs::write(&npx, format!("#!/bin/sh\necho \"$@\" > {}\n", at.display())).unwrap();
         std::fs::set_permissions(&npx, std::fs::Permissions::from_mode(0o755)).unwrap();
-        assert!(Client::start(&[npx.display().to_string(), "-y".into(), "x".into()], &proj).await.is_err());
+        assert!(Client::start(&Launch { command: vec![npx.display().to_string(), "-y".into(), "x".into()], env: BTreeMap::new() }, &proj).await.is_err());
         assert_eq!(std::fs::read_to_string(at).unwrap(), format!("--prefix {} -y x\n", crate::session::home().display()));
+    }
+
+    #[test]
+    fn hand_written_entries_and_connected_ones_share_the_file() {
+        let old = "# mine\nexample = \"example-agent --acp\" # keep\n";
+        let c = Configured { name: "gemini".into(), label: "Gemini CLI".into(), version: Some("1.2".into()), launch: Launch { command: vec!["npx".into(), "a b".into()], env: BTreeMap::from([("K".into(), "v \"x\"".into())]) } };
+        let both = with(old, "gemini", Some(&c)).unwrap();
+        assert!(both.starts_with(old), "{both}");
+        assert_eq!(parse(&both), [Configured { name: "example".into(), label: "example".into(), version: None, launch: Launch { command: vec!["example-agent".into(), "--acp".into()], env: BTreeMap::new() } }, c.clone()]);
+        assert_eq!(with(&both, "gemini", Some(&c)).unwrap(), both, "again changes nothing");
+        assert_eq!(with(&both, "gemini", None).unwrap(), old);
+        assert!(with("broken", "gemini", Some(&c)).is_err());
     }
 }

@@ -864,6 +864,50 @@ pub fn mcp_logout(cwd: String, server: String) -> Result<(), String> {
     telar::mcp_auth::logout(&url).map(drop).map_err(err)
 }
 
+/// The other coding agents of the public registry, with what is connected.
+#[tauri::command]
+pub async fn agents_list() -> Result<Vec<telar::agents::Listed>, String> {
+    telar::agents::list().await.map_err(err)
+}
+
+#[tauri::command]
+pub fn agents_connected() -> Vec<telar::agents::Listed> {
+    telar::agents::connected()
+}
+
+/// The one agent being connected or signed in to. Dropping the sender ends it.
+static AGENT: Mutex<Option<tokio::sync::oneshot::Sender<()>>> = Mutex::new(None);
+
+/// `None`: cancelled, or another one took its place.
+async fn unless_cancelled(work: impl Future<Output = anyhow::Result<telar::agents::State>>) -> Result<Option<telar::agents::State>, String> {
+    let (tx, cancelled) = tokio::sync::oneshot::channel();
+    *AGENT.lock().unwrap() = Some(tx);
+    tokio::select! {
+        r = work => r.map(Some).map_err(|e| session::redact(&err(e))),
+        _ = cancelled => Ok(None),
+    }
+}
+
+#[tauri::command]
+pub async fn agent_connect(name: String) -> Result<Option<telar::agents::State>, String> {
+    unless_cancelled(telar::agents::connect(&name)).await
+}
+
+#[tauri::command]
+pub async fn agent_sign_in(name: String, method: String) -> Result<Option<telar::agents::State>, String> {
+    unless_cancelled(telar::agents::sign_in(&name, &method, telar::agents::Term::Window)).await
+}
+
+#[tauri::command]
+pub fn agent_cancel() {
+    AGENT.lock().unwrap().take();
+}
+
+#[tauri::command]
+pub fn agent_remove(name: String) -> Result<(), String> {
+    telar::agents::remove(&name).map(drop).map_err(err)
+}
+
 /// Uncaught errors from the webview, so they reach the app's stderr (the webview's own
 /// console is out of reach in a release build).
 #[tauri::command]

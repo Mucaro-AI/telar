@@ -40,18 +40,29 @@ Differences from the app:
 
 ## Other agents inside Telar
 
-Pick one of these as the model, in the app or with `-m`:
+Telar can run Codex, Gemini CLI, GitHub Copilot, OpenCode, Goose and some 40 others. In the app, open Settings, Providers and choose Find agents, then Connect. In a terminal:
 
-| Model | Agent | Started with |
-| --- | --- | --- |
-| `acp/claude` | Claude Code | `npx -y @agentclientprotocol/claude-agent-acp` |
-| `acp/codex` | Codex | `npx -y @agentclientprotocol/codex-acp` |
-| `acp/goose` | Goose | `goose acp` |
-| `acp/pi` | pi | `npx -y pi-acp` |
+```sh
+telar agents list          # the best known; --all for every one
+telar agents add gemini
+telar run -m acp/gemini "Explain how this project is laid out"
+```
 
-`npx` downloads the adapter the first time. Install the agent itself and sign in to it first; it uses its own account, and its cost is on that account.
+Connecting an agent gets it, starts it once in an empty folder, and signs you in if it asks for that: mostly in your browser, for some in a terminal window that Telar opens. If an agent offers several sign-ins, you pick. After that it is a model called `acp/<name>`. It uses its own account, and its cost is on that account.
 
-Add others in `~/.config/telar/acp.toml`, one per line:
+The list comes from the [public registry](https://agentclientprotocol.com/get-started/registry) of the Agent Client Protocol. Telar runs exactly the version named there:
+
+- Most agents are npm or Python packages, which `npx` (Node.js) or `uvx` (uv) fetches when the agent starts.
+- For the others, Telar downloads the program into `~/.local/share/telar/agents` and checks it against the registry's checksum. If it is installed already, Telar uses that one.
+- An agent with no checksum in the registry, such as Cursor, has to be installed by you first.
+
+Being in the registry doesn't make an agent safe. Connect the ones whose maker you trust.
+
+`telar agents add` again moves an agent to the registry's newest version; the app shows Update for that. `telar agents remove gemini`, or Disconnect, takes it out and deletes what Telar downloaded. You stay signed in to the agent itself.
+
+Claude Code, Codex, Goose and pi also show up without connecting when they are installed, as `acp/claude`, `acp/codex`, `acp/goose` and `acp/pi`.
+
+Connected agents are in `~/.config/telar/acp.toml`. You can add one that isn't in the registry there, in one line above the others:
 
 ```toml
 example = "example-agent --acp"

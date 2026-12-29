@@ -115,6 +115,7 @@ Folders and special cases:
 | `TELAR_TOOLS_IN_SYSTEM` | `1` or `0`: put the tool list in the instructions or not, for a local model that misses its tools. By default Telar decides from the model's template. |
 | `TELAR_CONTAINER_CLI` | The program for `telar run --container`. Otherwise `podman`, then `docker`. |
 | `TELAR_OFF` | For measurements: features to turn off, with commas between them: `elide`, `compact`, `repo_map`, `lsp`, `nudges`, `user` (your own setup) |
+| `TELAR_ACP_REGISTRY` | A file to read in place of the public [list of agents](editors.md#other-agents-inside-telar), in the same format |
 | `TELAR_TREE` | For measurements: a folder laid out like `~/.config/telar` whose instructions, skills, agents and hooks are used on top of the others, in place of `evolved/`. `telar eval --tree` sets it. |
 | `TELAR_CLI` | Set to anything: the app's program runs as the command `telar`. The `telar` of the [packages](install.md#a-package) sets it. |
 | `WEBKIT_DISABLE_DMABUF_RENDERER` | For the app on Linux. Telar sets it to `1` when it finds an NVIDIA driver, unless you set it. |
@@ -135,6 +136,7 @@ Telar gives the agent's commands `TELAR=1`, and hooks `CLAUDE_PROJECT_DIR` and `
 | `telar sessions` | Lists the latest 20 sessions. |
 | `telar usage` | Tokens and cost by day, model and project. `--days` from 1 to 3650, 30 by default. |
 | `telar plugin` | [Plugins](extending.md#plugins): `add`, `status`, `update`, `enable`, `disable`, `remove`. |
+| `telar agents` | [Other coding agents](editors.md#other-agents-inside-telar): `list`, `add`, `remove`. |
 | `telar mcp` | [MCP servers](extending.md#mcp-servers): `list`, `login`, `logout`. |
 | `telar arena` | [One task on 2 to 4 models](sessions.md#the-board-and-the-arena). |
 | `telar worktree` | [Worktrees](sessions.md#worktrees): `list`, `diff`, `apply`, `trash`. |
