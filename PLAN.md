@@ -249,7 +249,7 @@ Not needed. Cilo free + TuffUI + assistant-ui cover what AffectUI Pro would have
 | **1. Headless core** | Loop, two codecs, profiles, catalog, 7 tools + deferred web/glob/grep/ask_user, ACI guards, `Workspace` trait, workspace trust, permissions (no sandbox yet), session log + shadow checkpoints, headless JSON contract, steering/queue/`/goal`, AGENTS.md, cache layout, telemetry, `telar run`, `doctor`. Mock-provider replay tests from recorded sessions. Eval runner (container per task, N workers, resumable, pass^k, grader library) on a small Mucaro task set (Terminal-Bench 2 subset skipped, 2026-12-22), reporting success and cost per solved task. | Solves the eval subset with OpenRouter and a local model; cost per task recorded as the baseline. |
 | **2. App MVP** | Layout, transcript, composer (images, queue chips), approvals ("Always for <pattern>"), per-hunk review, status vocabulary + OS notifications, first-run provider/model onboarding, session search (SQLite FTS) and export, MCP status/deeplinks/OAuth, Customize → Installed, proxy/CA and data-folder settings, i18n catalogue (Spanish first), spend limits, inspector, command palette, settings, keyring. Signature moments 2–4. | Daily-drivable for the user on Linux. |
 | **3. Extensibility** | Harness tree loader with scopes, skills, subagents (`task` + the loom), hooks, commands, MCP via `rmcp` with `tool_search`, profiles, plugin install. Parallel sessions in git worktrees with an agent-manager board and Arena mode; ACP client mode (Claude Code, Codex, Goose, pi as backends); agent-maintained memory + skill curator; recipes; scheduled runs. | Claude Code skills/hooks/agents from `.claude/` work unchanged. |
-| **4. Cost & safety** | Elision + compaction (background, native where offered), model routing, effort schedule, cache warming, code-mode MCP, bubblewrap sandbox (detect AppArmor userns blocks), loop detection, verify-before-exit, critic model, fallback chains, LSP diagnostics + repo map, managed scope. | Cost per solved task down vs phase 1 baseline with no success drop. |
+| **4. Cost & safety** | Elision + compaction (background, native where offered), model routing, effort schedule, cache warming, code-mode MCP, bubblewrap sandbox (detect AppArmor userns blocks), loop detection, verify-before-exit, critic model, fallback chains, LSP diagnostics + repo map, managed scope. | Cost per solved task down vs phase 1 baseline with no success drop. *Not met: success held, a lower cost isn't shown (verdict of 2026-12-28 below).* |
 | **5. Evolve + ACP** | Native Evolve (trial trees, held-out tasks with a shuffle test, review before anything is applied), curator candidates; `telar acp` for Zed/JetBrains (built); turn timeline scrubber. Slices at the end of this section. | An evolved tree beats the default on held-out tasks. |
 | **6. Ship** | macOS (Seatbelt, notarization), Windows, auto-update (after first paint; stop engine/MCP/shells first; off on Flatpak), AUR/.deb/Flatpak (no AppImage), docs incl. outbound-hosts list, theme gallery. | Signed builds on three platforms. |
 
@@ -731,6 +731,26 @@ The 2026-12-21 gap review behind these additions, with sources and what was deli
   - After approval, `web_fetch` can reach addresses on the local network.
   - MCP sign-in was tested against a local server only, and `reasoning_details` with OpenRouter against a fake one.
   - Checkpoint folders made before this change still convert line endings where `.gitattributes` says so.
+
+**Phase 4 verdict (2026-12-28): not met.** Success held, but a lower cost per solved task than in Phase 1 is not shown. What did get cheaper is one failure of the model: replies that repeat themselves.
+
+- **What was compared.** After slice 5 the prompt and tool descriptions were shortened, a reply that repeats itself is stopped early, and hosted models run at their own temperature where Telar used to send 0. "Old" is Phase 4 before that, with its prompt, tools and temperature 0; "new" is with it. Both ran at the same time on free Flint: 11 tasks (the Mucaro set and the hard set), 3 runs each. The new build is from midday; the changes since then don't touch what the model is sent.
+- **Result.** Per solved task:
+
+  | | Old | New |
+  |---|---|---|
+  | Success | 30/33 | 32/33 |
+  | Uncached input | 10.8k | 10.8k |
+  | Total input | 93.5k | 110.2k |
+  | Output | 12.4k | 7.6k |
+  | Price-weighted | 81.0k | 58.7k (-28%) |
+
+  The 28% is not beyond chance: resampling the runs gives anything from -51% to +6%, and shuffling the labels within each task gives p = 0.14.
+- **All of the saving is repeated replies.** The old setup had 20, in 6 of 33 attempts, each running to the 8,192-token limit. They were 37% of its cost, and all three of its failures were among those six. The new one had 8, each stopped after 500 to 1,600 tokens, 5% of its cost. Without these replies the new setup costs 56.0k per solved task and the old one 51.0k, so the shorter prompt, which makes the first request 17% smaller (1,554 tokens and not 1,864), shows no saving here.
+- **Against Phase 1 itself** there is only the run of 2026-12-22 on the six Mucaro tasks, because no build from then is left. Phase 1 cost 4.5k per solved task and the new setup 7.1k tonight, both with 18/18. Per task that is 1.34 times as much (p = 0.055). The days can't be compared directly: the old setup, which cost 4.6k on 2026-12-25, cost 14.4k tonight, 5.8k without its one runaway attempt. So Flint seems to use more tokens now than it did then, but nothing here shows Telar below Phase 1.
+- **An earlier run was worse.** With temperature 0 the hard set solved 10/15 with the old prompt, where slice 5 had 15/15 and 14/15. The cause was the same repeated replies. Runs at temperature 0 also tend to go the same way, so three of them say less than three separate tries, and that holds for the old side above.
+- **Audit.** No attempt was shown a hidden test or a grader. Two were flagged because the model had written the same line in its own tests first. Several looked for files outside their project and found only empty folders.
+- **What would settle it:** the old prompt at the model's own temperature against the new one, which separates the prompt from the temperature, and more runs of the hard tasks, where the cost is. For new work, a baseline is only useful if its build is kept and run again on the same day.
 
 **Phase 5 slices (written 2026-12-28).** Done when: an evolved tree beats the default on held-out tasks.
 
